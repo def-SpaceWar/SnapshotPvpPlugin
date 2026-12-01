@@ -58,14 +58,17 @@ import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
-import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.EquipmentSlot;
@@ -169,12 +172,12 @@ public final class ContainmentLobbyType extends LobbyType {
         private final Map<UUID, String> originalListNames = new HashMap<>();
         private final Map<UUID, PlayerProfile> originalProfiles = new HashMap<>();
         private final Map<UUID, Set<UUID>> originallyHiddenFrom = new HashMap<>();
-        private final Map<UUID, Float> originalWalkSpeeds = new HashMap<>();
         private final Set<UUID> participants = new HashSet<>();
         private final Set<UUID> deadPlayers = ConcurrentHashMap.newKeySet();
         private final Set<UUID> sterilizedPlayers =
             ConcurrentHashMap.newKeySet();
         private final Map<UUID, Body> bodies = new HashMap<>();
+        private final Map<UUID, Integer> bodyCountdownSeconds = new HashMap<>();
         private final Map<UUID, UUID> votes = new HashMap<>();
         private final Set<UUID> usedHeadScientistAbility = new HashSet<>();
         private final Set<UUID> usedMedicalRevive = new HashSet<>();
@@ -306,6 +309,7 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onTick() {
             if (!started) return;
             gameTick++;
+            tickBodyCountdowns();
             for (Player player : getPlayers()) {
                 if (!isMatchParticipant(player)) continue;
                 player.setFoodLevel(20);
@@ -393,17 +397,16 @@ public final class ContainmentLobbyType extends LobbyType {
                 }
             }
             if (
-                started &&
-                isMatchParticipant(player) &&
-                (isLocked(player) || meeting)
+                isLocked(player) ||
+                (started && isMatchParticipant(player) && meeting)
             ) event.setCancelled(true);
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onBlockBreak(BlockBreakEvent event) {
             if (
-                isMatchParticipant(event.getPlayer()) &&
-                (meeting || isLocked(event.getPlayer()))
+                isLocked(event.getPlayer()) ||
+                (meeting && isMatchParticipant(event.getPlayer()))
             ) {
                 event.setCancelled(true);
             }
@@ -412,21 +415,44 @@ public final class ContainmentLobbyType extends LobbyType {
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onBlockPlace(BlockPlaceEvent event) {
             if (
-                isMatchParticipant(event.getPlayer()) &&
-                (meeting || isLocked(event.getPlayer()))
+                isLocked(event.getPlayer()) ||
+                (meeting && isMatchParticipant(event.getPlayer()))
             ) {
                 event.setCancelled(true);
             }
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-        public void onMove(PlayerMoveEvent event) {
-            if (isLocked(event.getPlayer())) event.setCancelled(true);
+        public void onDrop(PlayerDropItemEvent event) {
+            if (
+                isLocked(event.getPlayer()) ||
+                isMatchParticipant(event.getPlayer())
+            ) event.setCancelled(true);
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-        public void onDrop(PlayerDropItemEvent event) {
-            if (isMatchParticipant(event.getPlayer())) event.setCancelled(true);
+        public void onHangingBreak(HangingBreakEvent event) {
+            if (started && event.getEntity().getWorld().equals(mapWorld)) {
+                event.setCancelled(true);
+            }
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onArmorStandManipulate(
+            PlayerArmorStandManipulateEvent event
+        ) {
+            Player player = event.getPlayer();
+            if (isLocked(player) || isMatchParticipant(player)) {
+                event.setCancelled(true);
+            }
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onVehicleEnter(VehicleEnterEvent event) {
+            if (
+                event.getEntered() instanceof Player player &&
+                (isLocked(player) || isMatchParticipant(player))
+            ) event.setCancelled(true);
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -463,8 +489,10 @@ public final class ContainmentLobbyType extends LobbyType {
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onPickup(EntityPickupItemEvent event) {
-            if (event.getEntity() instanceof Player player && isLocked(player)) {
-                event.setCancelled(true);
+            if (event.getEntity() instanceof Player player) {
+                if (isLocked(player) || isMatchParticipant(player)) {
+                    event.setCancelled(true);
+                }
             }
         }
 
@@ -524,10 +552,25 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onInventoryOpen(InventoryOpenEvent event) {
             if (
                 event.getPlayer() instanceof Player player &&
-                isMatchParticipant(player) &&
-                event.getInventory().getType() ==
-                    org.bukkit.event.inventory.InventoryType.WORKBENCH
+                (isLocked(player) ||
+                    (isMatchParticipant(player) &&
+                        event.getInventory().getType() ==
+                            org.bukkit.event.inventory.InventoryType.WORKBENCH))
             ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onEntityInteract(PlayerInteractEntityEvent event) {
+            Player player = event.getPlayer();
+            if (isLocked(player)) {
+                event.setCancelled(true);
+            } else if (
+                isMatchParticipant(player) &&
+                !(event.getRightClicked() instanceof Player) &&
+                !isBodyEntity(event.getRightClicked())
+            ) {
+                event.setCancelled(true);
+            }
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -573,6 +616,19 @@ public final class ContainmentLobbyType extends LobbyType {
                 ? player
                 : null;
             Player attacker = getAttackingPlayer(event);
+            if (isBodyEntity(event.getEntity())) {
+                event.setCancelled(true);
+                return;
+            }
+            if (
+                attacker != null &&
+                isMatchParticipant(attacker) &&
+                !(event.getEntity() instanceof Player) &&
+                !isBodyEntity(event.getEntity())
+            ) {
+                event.setCancelled(true);
+                return;
+            }
             if (
                 (victim != null && isLocked(victim)) ||
                 (attacker != null && isLocked(attacker)) ||
@@ -625,6 +681,10 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             Entity damager = damageEvent.getDamageSource().getCausingEntity();
             if (damager == null) damager = damageEvent.getDamager();
+            return getAttackingPlayer(damager);
+        }
+
+        private Player getAttackingPlayer(Entity damager) {
             if (damager instanceof Player player) return player;
             if (
                 damager instanceof Projectile projectile &&
@@ -644,9 +704,9 @@ public final class ContainmentLobbyType extends LobbyType {
             deadPlayers.add(id);
             bodies.put(id, createBody(player));
             lockPlayer(player);
-            broadcast(
+            player.sendMessage(
                 Component.text(
-                    player.getName() + " has died. The body cannot be reported or revived for 15 seconds.",
+                    "You have died. You can't be reported for 15 seconds, but can be revived if you get lucky.",
                     NamedTextColor.RED
                 )
             );
@@ -662,7 +722,7 @@ public final class ContainmentLobbyType extends LobbyType {
             body.setBasePlate(false);
             body.setGravity(false);
             body.setInvulnerable(true);
-            body.setCustomName(player.getName() + " - Body");
+            body.setCustomName(player.getName() + " - Reportable in 15s");
             body.setCustomNameVisible(true);
             body.getEquipment().setArmorContents(
                 cloneItems(player.getInventory().getArmorContents())
@@ -674,6 +734,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 head.setItemMeta(skullMeta);
             }
             body.getEquipment().setHelmet(head);
+            bodyCountdownSeconds.put(player.getUniqueId(), 15);
             body.getPersistentDataContainer().set(
                 BODY_VICTIM,
                 PersistentDataType.STRING,
@@ -681,15 +742,15 @@ public final class ContainmentLobbyType extends LobbyType {
             );
             return new Body(
                 player.getUniqueId(),
+                player.getName(),
                 body,
                 gameTick + BODY_DELAY_TICKS
             );
         }
 
         private void lockPlayer(Player player) {
-            UUID id = player.getUniqueId();
-            originalWalkSpeeds.putIfAbsent(id, player.getWalkSpeed());
-            player.setWalkSpeed(0);
+            player.setSpectatorTarget(null);
+            player.setGameMode(GameMode.SPECTATOR);
             player.setInvisible(true);
             player.setInvulnerable(true);
             for (Player viewer : Bukkit.getOnlinePlayers()) {
@@ -697,10 +758,37 @@ public final class ContainmentLobbyType extends LobbyType {
             }
         }
 
+        private void tickBodyCountdowns() {
+            for (Body body : bodies.values()) {
+                int seconds = Math.max(
+                    0,
+                    (body.readyAtTick() - gameTick + 19) / 20
+                );
+                if (
+                    bodyCountdownSeconds.getOrDefault(
+                        body.victimId(),
+                        -1
+                    ) == seconds
+                ) continue;
+                body.entity().setCustomName(
+                    body.victimName() + " - Reportable in " + seconds + "s"
+                );
+                bodyCountdownSeconds.put(body.victimId(), seconds);
+            }
+        }
+
+        private boolean isBodyEntity(Entity entity) {
+            return entity
+                .getPersistentDataContainer()
+                .has(BODY_VICTIM, PersistentDataType.STRING);
+        }
+
         private boolean isLocked(Player player) {
             UUID id = player.getUniqueId();
             return (
-                isMatchParticipant(player) &&
+                started &&
+                participants.contains(id) &&
+                PLAYER_LOBBIES.get(id) == this &&
                 (deadPlayers.contains(id) || sterilizedPlayers.contains(id))
             );
         }
@@ -739,25 +827,29 @@ public final class ContainmentLobbyType extends LobbyType {
                 return;
             }
             event.setCancelled(true);
+            Player interactor = event.getPlayer();
+            boolean canMedicRevive =
+                roles.get(interactor.getUniqueId()) ==
+                    ContainmentRole.MEDICAL_SCIENTIST &&
+                !usedMedicalRevive.contains(interactor.getUniqueId()) &&
+                !interactor.isSneaking();
             if (gameTick < record.readyAtTick()) {
+                if (canMedicRevive) {
+                    revivePlayer(interactor, record);
+                    return;
+                }
                 int seconds = (record.readyAtTick() - gameTick + 19) / 20;
-                event.getPlayer().sendMessage(
+                interactor.sendMessage(
                     Component.text(
-                        "The body is still sterilizing. Wait " + seconds + " seconds.",
+                        "The body can't be reported for " +
+                            seconds +
+                            " more seconds.",
                         NamedTextColor.YELLOW
                     )
                 );
                 return;
             }
-
-            Player interactor = event.getPlayer();
-            if (
-                roles.get(interactor.getUniqueId()) ==
-                    ContainmentRole.MEDICAL_SCIENTIST &&
-                !usedMedicalRevive.contains(interactor.getUniqueId()) &&
-                !interactor.isSneaking()
-            ) revivePlayer(interactor, record);
-            else startMeeting(interactor, record);
+            startMeeting(interactor, record);
         }
 
         private void revivePlayer(Player medic, Body body) {
@@ -774,18 +866,18 @@ public final class ContainmentLobbyType extends LobbyType {
             usedMedicalRevive.add(medic.getUniqueId());
             Location reviveLocation = body.entity().getLocation();
             bodies.remove(body.victimId());
+            bodyCountdownSeconds.remove(body.victimId());
             body.entity().remove();
             deadPlayers.remove(body.victimId());
+            revived.setSpectatorTarget(null);
+            revived.setGameMode(GameMode.ADVENTURE);
+            revived.setFlying(false);
             revived.setInvisible(
                 originalInvisible.getOrDefault(body.victimId(), false)
             );
             revived.setInvulnerable(
                 originalInvulnerable.getOrDefault(body.victimId(), false)
             );
-            Float walkSpeed = originalWalkSpeeds.remove(
-                revived.getUniqueId()
-            );
-            if (walkSpeed != null) revived.setWalkSpeed(walkSpeed);
             Set<UUID> hiddenFrom = originallyHiddenFrom.getOrDefault(
                 body.victimId(),
                 Set.of()
@@ -810,6 +902,7 @@ public final class ContainmentLobbyType extends LobbyType {
 
         private void startMeeting(Player reporter, Body reportedBody) {
             bodies.remove(reportedBody.victimId());
+            bodyCountdownSeconds.remove(reportedBody.victimId());
             reportedBody.entity().remove();
             suspiciousTrailUntil.clear();
             lastTrailLocations.clear();
@@ -979,8 +1072,7 @@ public final class ContainmentLobbyType extends LobbyType {
         @Override
         public void onDestroy() {
             endGame(null, false);
-            map.removeFrom(mapWorld);
-            mapCopied = false;
+            clearCopiedMap();
             WORLD_LOBBIES.remove(world.getName(), this);
             WORLD_LOBBIES.remove(mapWorld.getName(), this);
             for (Player player : getPlayers()) {
@@ -1555,6 +1647,7 @@ public final class ContainmentLobbyType extends LobbyType {
             sterilizedPlayers.clear();
             votes.clear();
             bodies.clear();
+            bodyCountdownSeconds.clear();
             usedHeadScientistAbility.clear();
             usedMedicalRevive.clear();
             abilityReadyAt.clear();
@@ -2272,6 +2365,7 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             for (Body body : bodies.values()) body.entity.remove();
             bodies.clear();
+            bodyCountdownSeconds.clear();
             map.openMeetingRoom(mapWorld);
             if (shouldRemoveMap) clearCopiedMap();
             for (UUID id : new HashSet<>(participants)) {
@@ -2311,7 +2405,6 @@ public final class ContainmentLobbyType extends LobbyType {
             originalInventories.clear();
             originalArmorContents.clear();
             originalOffHands.clear();
-            originalWalkSpeeds.clear();
             originalProfiles.clear();
             originallyHiddenFrom.clear();
             nameTeams.clear();
@@ -2319,12 +2412,24 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void clearCopiedMap() {
+            for (Player player : mapWorld.getPlayers()) {
+                if (!player.teleport(world.getSpawnLocation())) {
+                    plugin.getLogger().warning(
+                        "Could not move player out of Containment map world during cleanup: " +
+                            player.getName()
+                    );
+                }
+            }
             map.removeFrom(mapWorld);
+            for (Entity entity : mapWorld.getEntities()) {
+                if (!(entity instanceof Player)) entity.remove();
+            }
             mapCopied = false;
         }
 
         private void restorePlayer(Player player) {
             UUID id = player.getUniqueId();
+            player.setSpectatorTarget(null);
             boolean hasMatchSnapshot = originalProfiles.containsKey(id);
             Team nameTeam = nameTeams.remove(id);
             if (nameTeam != null) {
@@ -2360,8 +2465,6 @@ public final class ContainmentLobbyType extends LobbyType {
                     player.addPotionEffect(effect);
                 }
             }
-            Float walkSpeed = originalWalkSpeeds.remove(id);
-            if (walkSpeed != null) player.setWalkSpeed(walkSpeed);
             String originalListName = originalListNames.get(id);
             if (originalListName != null) {
                 player.setPlayerListName(originalListName);
@@ -2426,7 +2529,12 @@ public final class ContainmentLobbyType extends LobbyType {
             for (Player player : getPlayers()) player.sendMessage(message);
         }
 
-        private record Body(UUID victimId, ArmorStand entity, int readyAtTick) {}
+        private record Body(
+            UUID victimId,
+            String victimName,
+            ArmorStand entity,
+            int readyAtTick
+        ) {}
 
         private record TrailPoint(UUID ownerId, Location location, int expiresAtTick) {}
 
