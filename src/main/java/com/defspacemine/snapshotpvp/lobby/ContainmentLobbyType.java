@@ -245,7 +245,9 @@ public final class ContainmentLobbyType extends LobbyType {
                 player.setGameMode(GameMode.ADVENTURE);
             }
         }
-        player.setSpectatorTarget(null);
+        if (player.getGameMode() == GameMode.SPECTATOR) {
+            player.setSpectatorTarget(null);
+        }
         Byte invisible = data.get(GHOST_INVISIBLE, PersistentDataType.BYTE);
         player.setInvisible(invisible != null && invisible != 0);
         Byte invulnerable = data.get(
@@ -1074,8 +1076,8 @@ public final class ContainmentLobbyType extends LobbyType {
                 PersistentDataType.FLOAT,
                 player.getWalkSpeed()
             );
-            player.setSpectatorTarget(null);
             player.setGameMode(GameMode.SPECTATOR);
+            player.setSpectatorTarget(null);
             player.setInvisible(true);
             player.setInvulnerable(true);
             for (Player viewer : Bukkit.getOnlinePlayers()) {
@@ -1202,7 +1204,9 @@ public final class ContainmentLobbyType extends LobbyType {
             bodyCountdownSeconds.remove(body.victimId());
             body.entity().remove();
             deadPlayers.remove(body.victimId());
-            revived.setSpectatorTarget(null);
+            if (revived.getGameMode() == GameMode.SPECTATOR) {
+                revived.setSpectatorTarget(null);
+            }
             revived.setGameMode(GameMode.ADVENTURE);
             revived.setFlying(false);
             revived.setInvisible(
@@ -2776,7 +2780,9 @@ public final class ContainmentLobbyType extends LobbyType {
                 GHOST_WALK_SPEED,
                 PersistentDataType.FLOAT
             );
-            player.setSpectatorTarget(null);
+            if (player.getGameMode() == GameMode.SPECTATOR) {
+                player.setSpectatorTarget(null);
+            }
             boolean hasMatchSnapshot = originalProfiles.containsKey(id);
             Team nameTeam = nameTeams.remove(id);
             if (nameTeam != null) {
