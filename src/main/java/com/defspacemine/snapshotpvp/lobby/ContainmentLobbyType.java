@@ -100,6 +100,7 @@ public final class ContainmentLobbyType extends LobbyType {
     private static final int BODY_DELAY_TICKS = 15 * 20;
     private static final int ROLE_ASSIGNMENT_DELAY_TICKS = 15 * 20;
     private static final int POST_MEETING_ABILITY_GRACE_TICKS = 15 * 20;
+    private static final int DOPPELGANGER_ABILITY_DURATION_TICKS = 20 * 20;
     private static final int INFECTED_COOLDOWN_TICKS = 40 * 20;
     private static final float DEFAULT_WALK_SPEED = 0.2f;
     private static final NamespacedKey MENU_ACTION = new NamespacedKey(
@@ -404,6 +405,7 @@ public final class ContainmentLobbyType extends LobbyType {
         private final Set<UUID> usedMedicalRevive = new HashSet<>();
         private final Set<UUID> randomKitSelections = new HashSet<>();
         private final Map<UUID, Integer> abilityReadyAt = new HashMap<>();
+        private final Map<UUID, DisguiseState> activeDisguises = new HashMap<>();
         private final Map<UUID, Integer> suspiciousTrailUntil = new HashMap<>();
         private final Map<UUID, Location> lastTrailLocations = new HashMap<>();
         private final List<TrailPoint> suspiciousTrail = new ArrayList<>();
@@ -661,6 +663,7 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             if (!started) return;
             gameTick++;
+            tickDisguiseDurations();
             tickBodyCountdowns();
             tickSuspiciousTrails();
 
@@ -824,11 +827,7 @@ public final class ContainmentLobbyType extends LobbyType {
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onItemHeld(PlayerItemHeldEvent event) {
-            if (
-                isLocked(event.getPlayer()) ||
-                (meeting &&
-                    isMatchParticipant(event.getPlayer()))
-            ) event.setCancelled(true);
+            if (isLocked(event.getPlayer())) event.setCancelled(true);
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -2066,6 +2065,7 @@ public final class ContainmentLobbyType extends LobbyType {
             usedHeadScientistAbility.clear();
             usedMedicalRevive.clear();
             abilityReadyAt.clear();
+            activeDisguises.clear();
             suspiciousTrailUntil.clear();
             lastTrailLocations.clear();
             suspiciousTrail.clear();
@@ -2552,6 +2552,14 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             Player target = Bukkit.getPlayer(targetId);
             if (target == null || !isAliveParticipant(target)) return;
+            activeDisguises.put(
+                doppelganger.getUniqueId(),
+                new DisguiseState(
+                    doppelganger.getPlayerProfile().clone(),
+                    cloneItems(doppelganger.getInventory().getArmorContents()),
+                    gameTick + DOPPELGANGER_ABILITY_DURATION_TICKS
+                )
+            );
             PlayerProfile copiedProfile = doppelganger
                 .getPlayerProfile()
                 .clone();
@@ -2561,10 +2569,20 @@ public final class ContainmentLobbyType extends LobbyType {
                 cloneItems(target.getInventory().getArmorContents())
             );
             doppelganger.addPotionEffect(
-                new PotionEffect(PotionEffectType.STRENGTH, 20 * 60 * 8, 0)
+                new PotionEffect(
+                    PotionEffectType.STRENGTH,
+                    DOPPELGANGER_ABILITY_DURATION_TICKS,
+                    0
+                ),
+                true
             );
             doppelganger.addPotionEffect(
-                new PotionEffect(PotionEffectType.SPEED, 20 * 60 * 8, 0)
+                new PotionEffect(
+                    PotionEffectType.SPEED,
+                    DOPPELGANGER_ABILITY_DURATION_TICKS,
+                    0
+                ),
+                true
             );
             abilityReadyAt.put(
                 doppelganger.getUniqueId(),
@@ -2575,10 +2593,27 @@ public final class ContainmentLobbyType extends LobbyType {
                     doppelganger.getName() +
                         " copied " +
                         target.getName() +
-                        "'s appearance.",
+                        "'s appearance for 20 seconds.",
                     NamedTextColor.DARK_PURPLE
                 )
             );
+        }
+
+        private void tickDisguiseDurations() {
+            activeDisguises.entrySet().removeIf(entry -> {
+                DisguiseState disguise = entry.getValue();
+                if (disguise.expiresAtTick() > gameTick) return false;
+                Player doppelganger = Bukkit.getPlayer(entry.getKey());
+                if (doppelganger != null) {
+                    doppelganger.setPlayerProfile(
+                        disguise.originalProfile().clone()
+                    );
+                    doppelganger.getInventory().setArmorContents(
+                        cloneItems(disguise.originalArmor())
+                    );
+                }
+                return true;
+            });
         }
 
         private void activateSuspiciousStew(Player player) {
@@ -2808,6 +2843,7 @@ public final class ContainmentLobbyType extends LobbyType {
             usedMedicalRevive.clear();
             randomKitSelections.clear();
             abilityReadyAt.clear();
+            activeDisguises.clear();
             meetingReturnLocations.clear();
             playerColorNames.clear();
             originalGameModes.clear();
@@ -2845,6 +2881,7 @@ public final class ContainmentLobbyType extends LobbyType {
 
         private void restorePlayer(Player player) {
             UUID id = player.getUniqueId();
+            activeDisguises.remove(id);
             var persistentData = player.getPersistentDataContainer();
             boolean hadGhostState = persistentData.has(
                 GHOST_STATE,
@@ -2969,6 +3006,12 @@ public final class ContainmentLobbyType extends LobbyType {
             String victimName,
             ArmorStand entity,
             int readyAtTick
+        ) {}
+
+        private record DisguiseState(
+            PlayerProfile originalProfile,
+            ItemStack[] originalArmor,
+            int expiresAtTick
         ) {}
 
         private record TrailPoint(UUID ownerId, Location location, int expiresAtTick) {}
