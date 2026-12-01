@@ -2,6 +2,7 @@ package com.defspacemine.snapshotpvp.manakit;
 
 import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 import com.defspacemine.snapshotpvp.lobby.ManaKitLobbyType;
+import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
 import dev.triumphteam.gui.guis.Gui;
 import dev.triumphteam.gui.guis.GuiItem;
 import java.util.ArrayList;
@@ -279,6 +280,16 @@ public final class ManaKitListener implements Listener {
         registerKit(new TwoTimer());
 
         manakitGameLoop();
+    }
+
+    public void setManaKitTablist(Player viewer) {
+        ManaKitLobbyType.ManaKitLobbyInstance lobby =
+            ManaKitLobbyType.getLobbyForPlayer(viewer);
+        if (lobby == null) {
+            GlobalTablistManager.setDefaultTablist(viewer);
+            return;
+        }
+        lobby.updateTablist(viewer);
     }
 
     private void registerKit(ManaKit kit) {

@@ -1,0 +1,2318 @@
+package com.defspacemine.snapshotpvp.lobby;
+
+import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
+import com.defspacemine.snapshotpvp.containment.ContainmentAlignment;
+import com.defspacemine.snapshotpvp.containment.ContainmentKit;
+import com.defspacemine.snapshotpvp.containment.ContainmentMap;
+import com.defspacemine.snapshotpvp.containment.ContainmentRole;
+import com.defspacemine.snapshotpvp.containment.LaboratoryContainmentMap;
+import com.destroystokyo.paper.profile.PlayerProfile;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
+import org.bukkit.DyeColor;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.WorldCreator;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.Particle;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scoreboard.Team;
+import org.bukkit.scoreboard.Team.Option;
+import org.bukkit.scoreboard.Team.OptionStatus;
+import org.bukkit.util.Vector;
+
+public final class ContainmentLobbyType extends LobbyType {
+
+    public static final String PREFIX = "containment";
+    private static final Map<UUID, ContainmentLobbyInstance> PLAYER_LOBBIES =
+        new ConcurrentHashMap<>();
+    private static final Map<String, ContainmentLobbyInstance> WORLD_LOBBIES =
+        new ConcurrentHashMap<>();
+    private static final int ELEVATOR_TICKS = 8 * 60 * 20;
+    private static final int BODY_DELAY_TICKS = 15 * 20;
+    private static final int INFECTED_COOLDOWN_TICKS = 40 * 20;
+    private static final NamespacedKey MENU_ACTION = new NamespacedKey(
+        "snapshotpvp",
+        "containment_menu"
+    );
+    private static final NamespacedKey BODY_VICTIM = new NamespacedKey(
+        "snapshotpvp",
+        "containment_body"
+    );
+
+    public static boolean isContainmentWorldName(String worldName) {
+        return worldName.startsWith(PREFIX);
+    }
+
+    public static ContainmentLobbyInstance getLobbyForPlayer(Player player) {
+        return PLAYER_LOBBIES.get(player.getUniqueId());
+    }
+
+    @Override
+    public String getPrefix() {
+        return PREFIX;
+    }
+
+    @Override
+    public LobbyInstance make(World world) {
+        return new ContainmentLobbyInstance(world);
+    }
+
+    public final class ContainmentLobbyInstance
+        extends LobbyInstance
+        implements Listener
+    {
+
+        private final JavaPlugin plugin = SnapshotPvpPlugin.instance;
+        private final World world;
+        private final World mapWorld;
+        private final UUID lobbyId;
+        private final ContainmentMap map = new LaboratoryContainmentMap();
+        private final Set<ContainmentRole> enabledRoles = EnumSet.allOf(
+            ContainmentRole.class
+        );
+        private final Map<ContainmentAlignment, Integer> requestedCounts =
+            new EnumMap<>(ContainmentAlignment.class);
+        private final Map<UUID, ContainmentRole> roles = new HashMap<>();
+        private final Map<UUID, String> kitSelections = new HashMap<>();
+        private final Map<UUID, GameMode> originalGameModes = new HashMap<>();
+        private final Map<UUID, Double> originalHealth = new HashMap<>();
+        private final Map<UUID, Integer> originalFoodLevels = new HashMap<>();
+        private final Map<UUID, Float> originalSaturation = new HashMap<>();
+        private final Map<UUID, Collection<PotionEffect>> originalPotionEffects =
+            new HashMap<>();
+        private final Map<UUID, Boolean> originalInvisible = new HashMap<>();
+        private final Map<UUID, Boolean> originalInvulnerable = new HashMap<>();
+        private final Map<UUID, ItemStack[]> originalInventories = new HashMap<>();
+        private final Map<UUID, ItemStack[]> originalArmorContents =
+            new HashMap<>();
+        private final Map<UUID, ItemStack> originalOffHands = new HashMap<>();
+        private final Map<UUID, Team> nameTeams = new HashMap<>();
+        private final Map<UUID, Team> previousTeams = new HashMap<>();
+        private final Map<UUID, String> originalListNames = new HashMap<>();
+        private final Map<UUID, PlayerProfile> originalProfiles = new HashMap<>();
+        private final Map<UUID, Set<UUID>> originallyHiddenFrom = new HashMap<>();
+        private final Map<UUID, Float> originalWalkSpeeds = new HashMap<>();
+        private final Set<UUID> participants = new HashSet<>();
+        private final Set<UUID> deadPlayers = ConcurrentHashMap.newKeySet();
+        private final Set<UUID> sterilizedPlayers =
+            ConcurrentHashMap.newKeySet();
+        private final Map<UUID, Body> bodies = new HashMap<>();
+        private final Map<UUID, UUID> votes = new HashMap<>();
+        private final Set<UUID> usedHeadScientistAbility = new HashSet<>();
+        private final Set<UUID> usedMedicalRevive = new HashSet<>();
+        private final Set<UUID> randomKitSelections = new HashSet<>();
+        private final Map<UUID, Integer> abilityReadyAt = new HashMap<>();
+        private final Map<UUID, Integer> suspiciousTrailUntil = new HashMap<>();
+        private final Map<UUID, Location> lastTrailLocations = new HashMap<>();
+        private final List<TrailPoint> suspiciousTrail = new ArrayList<>();
+        private final Map<UUID, Location> meetingReturnLocations =
+            new HashMap<>();
+
+        private UUID hostId;
+        private boolean started;
+        private boolean meeting;
+        private boolean revealVotes;
+        private int voteDurationSeconds = 30;
+        private int roundTicksRemaining = ELEVATOR_TICKS;
+        private int spreadTicksRemaining;
+        private int meetingTicksRemaining;
+        private int gameTick;
+        private BossBar elevatorBar;
+
+        private ContainmentLobbyInstance(World world) {
+            this.world = world;
+            this.lobbyId = world.getUID();
+            this.mapWorld = loadMapWorld(world.getName() + "_map");
+            enabledRoles.remove(ContainmentRole.SCIENTIST);
+            requestedCounts.put(ContainmentAlignment.INFECTED, 1);
+            requestedCounts.put(ContainmentAlignment.THIRD_PARTY, 0);
+
+            WORLD_LOBBIES.put(world.getName(), this);
+            WORLD_LOBBIES.put(mapWorld.getName(), this);
+            SnapshotPvpPlugin.pluginManager.registerEvents(this, plugin);
+        }
+
+        private World loadMapWorld(String name) {
+            World loaded = Bukkit.getWorld(name);
+            if (loaded != null) return loaded;
+            World created = Bukkit.createWorld(new WorldCreator(name));
+            if (created == null) {
+                throw new IllegalStateException(
+                    "Could not load or create Containment map world: " + name
+                );
+            }
+            return created;
+        }
+
+        @Override
+        public World getWorld() {
+            return world;
+        }
+
+        public World getMapWorld() {
+            return mapWorld;
+        }
+
+        @Override
+        public List<Player> getPlayers() {
+            Map<UUID, Player> lobbyPlayers = new LinkedHashMap<>();
+            for (Player player : world.getPlayers()) {
+                lobbyPlayers.put(player.getUniqueId(), player);
+            }
+            for (Player player : mapWorld.getPlayers()) {
+                lobbyPlayers.put(player.getUniqueId(), player);
+            }
+            return new ArrayList<>(lobbyPlayers.values());
+        }
+
+        @Override
+        public void onLobbyJoin(Player player) {
+            super.onLobbyJoin(player);
+            PLAYER_LOBBIES.put(player.getUniqueId(), this);
+
+            if (hostId == null) {
+                hostId = player.getUniqueId();
+                giveHostItem(player);
+                giveKitSelectionItem(player);
+                player.sendMessage(
+                    Component.text(
+                        "You are the Containment host. Use the settings item to configure the match.",
+                        NamedTextColor.GOLD
+                    )
+                );
+            } else if (started) {
+                player.teleport(world.getSpawnLocation());
+                player.sendMessage(
+                    Component.text(
+                        "A Containment match is in progress. You can join the next round.",
+                        NamedTextColor.YELLOW
+                    )
+                );
+            } else {
+                giveKitSelectionItem(player);
+            }
+
+            if (started && elevatorBar != null) elevatorBar.addPlayer(player);
+        }
+
+        @Override
+        public void onLeaveLobby(Player player) {
+            PLAYER_LOBBIES.remove(player.getUniqueId(), this);
+            boolean wasParticipant = participants.contains(
+                player.getUniqueId()
+            );
+            if (wasParticipant) {
+                deadPlayers.add(player.getUniqueId());
+            }
+            restorePlayer(player);
+            if (wasParticipant) checkWinConditions();
+            kitSelections.remove(player.getUniqueId());
+            randomKitSelections.remove(player.getUniqueId());
+            if (hostId != null && hostId.equals(player.getUniqueId())) {
+                hostId = getPlayers()
+                    .stream()
+                    .map(Player::getUniqueId)
+                    .findFirst()
+                    .orElse(null);
+                Player host = hostId == null ? null : Bukkit.getPlayer(hostId);
+                if (host != null) giveHostItem(host);
+            }
+            for (String tag : player.getScoreboardTags()) {
+                player.removeScoreboardTag(tag);
+            }
+        }
+
+        @Override
+        public void onTick() {
+            if (!started) return;
+            gameTick++;
+            for (Player player : getPlayers()) {
+                if (!isMatchParticipant(player)) continue;
+                player.setFoodLevel(20);
+                player.setSaturation(20);
+            }
+            tickSuspiciousTrails();
+
+            if (spreadTicksRemaining > 0) {
+                spreadTicksRemaining--;
+                if (spreadTicksRemaining == 0) map.closeMeetingRoom(mapWorld);
+            }
+
+            if (meeting) {
+                meetingTicksRemaining--;
+                if (meetingTicksRemaining <= 0) resolveMeeting();
+            } else {
+                roundTicksRemaining--;
+                updateElevatorBar();
+            }
+
+            checkWinConditions();
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST)
+        public void onFoodLevelChange(FoodLevelChangeEvent event) {
+            if (
+                event.getEntity() instanceof Player player &&
+                isMatchParticipant(player)
+            ) {
+                event.setCancelled(true);
+                player.setFoodLevel(20);
+                player.setSaturation(20);
+            }
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onInteract(PlayerInteractEvent event) {
+            Player player = event.getPlayer();
+            if (PLAYER_LOBBIES.get(player.getUniqueId()) != this) return;
+            if (
+                event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_AIR &&
+                event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK
+            ) return;
+            ItemStack item = event.getItem();
+            if (item != null && item.hasItemMeta()) {
+                String action = item
+                    .getItemMeta()
+                    .getPersistentDataContainer()
+                    .get(MENU_ACTION, PersistentDataType.STRING);
+                if (action != null) {
+                    event.setCancelled(true);
+                    if (isLocked(player)) return;
+                    if (action.equals("settings") && !started) {
+                        openSettings(player);
+                        return;
+                    }
+                    if (action.equals("kit_select") && !started) {
+                        openKitMenu(player);
+                        return;
+                    }
+                    if (action.equals("vote") && meeting) {
+                        openVoteMenu(player, false);
+                        return;
+                    }
+                    if (action.equals("doppel") && started && !meeting) {
+                        openDisguiseMenu(player);
+                        return;
+                    }
+                    if (action.equals("stew") && started && !meeting) {
+                        activateSuspiciousStew(player);
+                        return;
+                    }
+                    if (
+                        action.equals("head_scientist") &&
+                        started &&
+                        meeting &&
+                        roles.get(player.getUniqueId()) ==
+                            ContainmentRole.HEAD_SCIENTIST &&
+                        !usedHeadScientistAbility.contains(player.getUniqueId())
+                    ) {
+                        openVoteMenu(player, true);
+                        return;
+                    }
+                }
+            }
+            if (
+                started &&
+                isMatchParticipant(player) &&
+                (isLocked(player) || meeting)
+            ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onBlockBreak(BlockBreakEvent event) {
+            if (
+                isMatchParticipant(event.getPlayer()) &&
+                (meeting || isLocked(event.getPlayer()))
+            ) {
+                event.setCancelled(true);
+            }
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onBlockPlace(BlockPlaceEvent event) {
+            if (
+                isMatchParticipant(event.getPlayer()) &&
+                (meeting || isLocked(event.getPlayer()))
+            ) {
+                event.setCancelled(true);
+            }
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onMove(PlayerMoveEvent event) {
+            if (isLocked(event.getPlayer())) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onDrop(PlayerDropItemEvent event) {
+            if (isMatchParticipant(event.getPlayer())) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onConsume(PlayerItemConsumeEvent event) {
+            if (
+                isLocked(event.getPlayer()) ||
+                (meeting &&
+                    isMatchParticipant(event.getPlayer()))
+            ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onItemHeld(PlayerItemHeldEvent event) {
+            if (
+                isLocked(event.getPlayer()) ||
+                (meeting &&
+                    isMatchParticipant(event.getPlayer()))
+            ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onSwapHands(PlayerSwapHandItemsEvent event) {
+            if (
+                isLocked(event.getPlayer()) ||
+                (meeting &&
+                    isMatchParticipant(event.getPlayer()))
+            ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onCommand(PlayerCommandPreprocessEvent event) {
+            if (isLocked(event.getPlayer())) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onPickup(EntityPickupItemEvent event) {
+            if (event.getEntity() instanceof Player player && isLocked(player)) {
+                event.setCancelled(true);
+            }
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onTarget(EntityTargetLivingEntityEvent event) {
+            if (
+                event.getTarget() instanceof Player player &&
+                isLocked(player)
+            ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onInventoryClick(InventoryClickEvent event) {
+            if (
+                event.getWhoClicked() instanceof Player player &&
+                isLocked(player)
+            ) event.setCancelled(true);
+            if (!(event.getWhoClicked() instanceof Player player)) {
+                return;
+            }
+            if (
+                isMatchParticipant(player) &&
+                (event.getRawSlot() == -999 ||
+                    event.getClick() == ClickType.DROP ||
+                    event.getClick() == ClickType.CONTROL_DROP ||
+                    event.getAction() == InventoryAction.DROP_ALL_SLOT ||
+                    event.getAction() == InventoryAction.DROP_ONE_SLOT ||
+                    event.getAction() == InventoryAction.DROP_ALL_CURSOR ||
+                    event.getAction() == InventoryAction.DROP_ONE_CURSOR)
+            ) event.setCancelled(true);
+            if (
+                isMatchParticipant(player) &&
+                (event.getView().getTopInventory().getType() ==
+                        org.bukkit.event.inventory.InventoryType.WORKBENCH ||
+                    (event.getView().getTopInventory().getType() ==
+                            org.bukkit.event.inventory.InventoryType.CRAFTING &&
+                        event.getRawSlot() >= 0 &&
+                        event.getRawSlot() < 5))
+            ) event.setCancelled(true);
+            if (!meeting) return;
+            if (!isMatchParticipant(player)) return;
+            if (
+                !(event.getView().getTopInventory().getHolder() instanceof
+                    ContainmentMenu)
+            ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onCraftingPrepare(PrepareItemCraftEvent event) {
+            if (
+                event.getView().getPlayer() instanceof Player player &&
+                isMatchParticipant(player)
+            ) event.getInventory().setResult(null);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onInventoryOpen(InventoryOpenEvent event) {
+            if (
+                event.getPlayer() instanceof Player player &&
+                isMatchParticipant(player) &&
+                event.getInventory().getType() ==
+                    org.bukkit.event.inventory.InventoryType.WORKBENCH
+            ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onChat(AsyncChatEvent event) {
+            Player sender = event.getPlayer();
+            UUID senderId = sender.getUniqueId();
+            ContainmentLobbyInstance senderLobby = PLAYER_LOBBIES.get(
+                senderId
+            );
+            if (
+                senderLobby != null &&
+                (senderLobby.deadPlayers.contains(senderId) ||
+                    senderLobby.sterilizedPlayers.contains(senderId))
+            ) {
+                event.setCancelled(true);
+                return;
+            }
+
+            if (
+                senderLobby == null &&
+                isContainmentWorldName(sender.getWorld().getName())
+            ) {
+                event.setCancelled(true);
+                return;
+            }
+
+            if (senderLobby == this) {
+                event.viewers().removeIf(audience ->
+                    !(audience instanceof Player viewer) ||
+                    PLAYER_LOBBIES.get(viewer.getUniqueId()) != this
+                );
+            } else {
+                event.viewers().removeIf(audience ->
+                    audience instanceof Player viewer &&
+                    PLAYER_LOBBIES.get(viewer.getUniqueId()) == this
+                );
+            }
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onCombatRestrictions(EntityDamageEvent event) {
+            Player victim = event.getEntity() instanceof Player player
+                ? player
+                : null;
+            Player attacker = getAttackingPlayer(event);
+            if (
+                (victim != null && isLocked(victim)) ||
+                (attacker != null && isLocked(attacker)) ||
+                (meeting &&
+                    (victim != null &&
+                        isMatchParticipant(victim) ||
+                        attacker != null &&
+                            isMatchParticipant(attacker)))
+            ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onLethalDamage(EntityDamageEvent event) {
+            if (!(event.getEntity() instanceof Player victim)) return;
+            if (!isMatchParticipant(victim)) {
+                return;
+            }
+            if (
+                isLocked(victim) ||
+                meeting ||
+                event.getFinalDamage() < victim.getHealth()
+            ) {
+                if (isLocked(victim) || meeting) event.setCancelled(true);
+                return;
+            }
+
+            Player attacker = getAttackingPlayer(event);
+            event.setCancelled(true);
+            boolean scientistFriendlyFire =
+                attacker != null &&
+                isAliveParticipant(attacker) &&
+                alignmentOf(attacker) == ContainmentAlignment.SCIENTIST &&
+                alignmentOf(victim) == ContainmentAlignment.SCIENTIST;
+
+            killPlayer(victim);
+            if (scientistFriendlyFire && !attacker.equals(victim)) {
+                killPlayer(attacker);
+            }
+        }
+
+        private Player getAttackingPlayer(EntityDamageEvent event) {
+            if (!(event instanceof EntityDamageByEntityEvent damageEvent)) {
+                return null;
+            }
+            Entity damager = damageEvent.getDamageSource().getCausingEntity();
+            if (damager == null) damager = damageEvent.getDamager();
+            if (damager instanceof Player player) return player;
+            if (
+                damager instanceof Projectile projectile &&
+                projectile.getShooter() instanceof Player player
+            ) return player;
+            return null;
+        }
+
+        private ContainmentAlignment alignmentOf(Player player) {
+            ContainmentRole role = roles.get(player.getUniqueId());
+            return role == null ? null : role.alignment();
+        }
+
+        private void killPlayer(Player player) {
+            UUID id = player.getUniqueId();
+            if (!isAliveParticipant(player)) return;
+            deadPlayers.add(id);
+            bodies.put(id, createBody(player));
+            lockPlayer(player);
+            broadcast(
+                Component.text(
+                    player.getName() + " has died. The body cannot be reported or revived for 15 seconds.",
+                    NamedTextColor.RED
+                )
+            );
+        }
+
+        private Body createBody(Player player) {
+            Location location = player.getLocation();
+            ArmorStand body = (ArmorStand) mapWorld.spawnEntity(
+                location,
+                EntityType.ARMOR_STAND
+            );
+            body.setArms(true);
+            body.setBasePlate(false);
+            body.setGravity(false);
+            body.setInvulnerable(true);
+            body.setCustomName(player.getName() + " - Body");
+            body.setCustomNameVisible(true);
+            body.getEquipment().setArmorContents(
+                cloneItems(player.getInventory().getArmorContents())
+            );
+            ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+            ItemMeta headMeta = head.getItemMeta();
+            if (headMeta instanceof org.bukkit.inventory.meta.SkullMeta skullMeta) {
+                skullMeta.setOwningPlayer(player);
+                head.setItemMeta(skullMeta);
+            }
+            body.getEquipment().setHelmet(head);
+            body.getPersistentDataContainer().set(
+                BODY_VICTIM,
+                PersistentDataType.STRING,
+                player.getUniqueId().toString()
+            );
+            return new Body(
+                player.getUniqueId(),
+                body,
+                gameTick + BODY_DELAY_TICKS
+            );
+        }
+
+        private void lockPlayer(Player player) {
+            UUID id = player.getUniqueId();
+            originalWalkSpeeds.putIfAbsent(id, player.getWalkSpeed());
+            player.setWalkSpeed(0);
+            player.setInvisible(true);
+            player.setInvulnerable(true);
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                if (!viewer.equals(player)) viewer.hidePlayer(plugin, player);
+            }
+        }
+
+        private boolean isLocked(Player player) {
+            UUID id = player.getUniqueId();
+            return (
+                isMatchParticipant(player) &&
+                (deadPlayers.contains(id) || sterilizedPlayers.contains(id))
+            );
+        }
+
+        private boolean isMatchParticipant(Player player) {
+            return (
+                started &&
+                participants.contains(player.getUniqueId()) &&
+                PLAYER_LOBBIES.get(player.getUniqueId()) == this &&
+                player.getWorld().equals(mapWorld)
+            );
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onBodyInteract(PlayerInteractAtEntityEvent event) {
+            if (!started || !(event.getRightClicked() instanceof ArmorStand body)) {
+                return;
+            }
+            String victimString = body
+                .getPersistentDataContainer()
+                .get(BODY_VICTIM, PersistentDataType.STRING);
+            if (victimString == null) return;
+            UUID victimId;
+            try {
+                victimId = UUID.fromString(victimString);
+            } catch (IllegalArgumentException ex) {
+                plugin.getLogger().warning(
+                    "Ignoring Containment body with invalid player UUID: " +
+                        victimString
+                );
+                return;
+            }
+            Body record = bodies.get(victimId);
+            if (record == null || !isAliveParticipant(event.getPlayer())) {
+                event.setCancelled(true);
+                return;
+            }
+            event.setCancelled(true);
+            if (gameTick < record.readyAtTick()) {
+                int seconds = (record.readyAtTick() - gameTick + 19) / 20;
+                event.getPlayer().sendMessage(
+                    Component.text(
+                        "The body is still sterilizing. Wait " + seconds + " seconds.",
+                        NamedTextColor.YELLOW
+                    )
+                );
+                return;
+            }
+
+            Player interactor = event.getPlayer();
+            if (
+                roles.get(interactor.getUniqueId()) ==
+                    ContainmentRole.MEDICAL_SCIENTIST &&
+                !usedMedicalRevive.contains(interactor.getUniqueId()) &&
+                !interactor.isSneaking()
+            ) revivePlayer(interactor, record);
+            else startMeeting(interactor, record);
+        }
+
+        private void revivePlayer(Player medic, Body body) {
+            Player revived = Bukkit.getPlayer(body.victimId());
+            if (revived == null) {
+                medic.sendMessage(
+                    Component.text(
+                        "That player is no longer online.",
+                        NamedTextColor.RED
+                    )
+                );
+                return;
+            }
+            usedMedicalRevive.add(medic.getUniqueId());
+            Location reviveLocation = body.entity().getLocation();
+            bodies.remove(body.victimId());
+            body.entity().remove();
+            deadPlayers.remove(body.victimId());
+            revived.setInvisible(
+                originalInvisible.getOrDefault(body.victimId(), false)
+            );
+            revived.setInvulnerable(
+                originalInvulnerable.getOrDefault(body.victimId(), false)
+            );
+            Float walkSpeed = originalWalkSpeeds.remove(
+                revived.getUniqueId()
+            );
+            if (walkSpeed != null) revived.setWalkSpeed(walkSpeed);
+            Set<UUID> hiddenFrom = originallyHiddenFrom.getOrDefault(
+                body.victimId(),
+                Set.of()
+            );
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                if (!hiddenFrom.contains(viewer.getUniqueId())) {
+                    viewer.showPlayer(plugin, revived);
+                }
+            }
+            revived.setHealth(
+                revived.getAttribute(Attribute.MAX_HEALTH).getValue()
+            );
+            revived.teleport(reviveLocation);
+            broadcast(
+                Component.text(
+                    revived.getName() + " was revived by " + medic.getName() + ".",
+                    NamedTextColor.GREEN
+                )
+            );
+            checkWinConditions();
+        }
+
+        private void startMeeting(Player reporter, Body reportedBody) {
+            bodies.remove(reportedBody.victimId());
+            reportedBody.entity().remove();
+            suspiciousTrailUntil.clear();
+            lastTrailLocations.clear();
+            suspiciousTrail.clear();
+            meeting = true;
+            meetingTicksRemaining = voteDurationSeconds * 20;
+            votes.clear();
+            meetingReturnLocations.clear();
+            map.openMeetingRoom(mapWorld);
+            setNameTagsVisible(true);
+            Location meetingSpawn = map.meetingRoomSpawn(mapWorld);
+            for (Player player : alivePlayers()) {
+                meetingReturnLocations.put(
+                    player.getUniqueId(),
+                    player.getLocation().clone()
+                );
+                player.teleport(meetingSpawn);
+            }
+            broadcast(
+                Component.text(
+                    reporter.getName() +
+                        " reported " +
+                        Bukkit.getOfflinePlayer(reportedBody.victimId()).getName() +
+                        ". Voting is open for " +
+                        voteDurationSeconds +
+                        " seconds.",
+                    NamedTextColor.GOLD
+                )
+            );
+            for (Player player : alivePlayers()) {
+                if (
+                    roles.get(player.getUniqueId()) ==
+                        ContainmentRole.HEAD_SCIENTIST &&
+                    !usedHeadScientistAbility.contains(player.getUniqueId())
+                ) {
+                    player.getInventory().setItem(
+                        7,
+                        createActionItem(
+                            Material.NETHER_STAR,
+                            "Force Sterilization",
+                            "head_scientist"
+                        )
+                    );
+                }
+            }
+        }
+
+        private void resolveMeeting() {
+            meeting = false;
+            meetingTicksRemaining = 0;
+            map.closeMeetingRoom(mapWorld);
+            setNameTagsVisible(false);
+            for (Player player : alivePlayers()) {
+                if (
+                    roles.get(player.getUniqueId()) ==
+                    ContainmentRole.HEAD_SCIENTIST
+                ) player.getInventory().setItem(7, null);
+            }
+
+            Map<UUID, Integer> counts = new HashMap<>();
+            for (Map.Entry<UUID, UUID> entry : votes.entrySet()) {
+                UUID voterId = entry.getKey();
+                UUID targetId = entry.getValue();
+                if (
+                    targetId == null ||
+                    deadPlayers.contains(voterId) ||
+                    sterilizedPlayers.contains(voterId) ||
+                    !participants.contains(targetId) ||
+                    deadPlayers.contains(targetId) ||
+                    sterilizedPlayers.contains(targetId)
+                ) continue;
+                int weight = roles.get(voterId) == ContainmentRole.GOVERNOR
+                    ? 2
+                    : 1;
+                counts.merge(targetId, weight, Integer::sum);
+            }
+
+            if (revealVotes) {
+                for (Map.Entry<UUID, UUID> vote : votes.entrySet()) {
+                    Player voter = Bukkit.getPlayer(vote.getKey());
+                    Player target = vote.getValue() == null
+                        ? null
+                        : Bukkit.getPlayer(vote.getValue());
+                    broadcast(
+                        Component.text(
+                            (voter == null ? "Unknown" : voter.getName()) +
+                                " voted for " +
+                                (target == null ? "no one" : target.getName()),
+                            NamedTextColor.GRAY
+                        )
+                    );
+                }
+            }
+
+            UUID sterilized = uniqueHighestVote(counts);
+            if (sterilized == null) {
+                broadcast(
+                    Component.text(
+                        "No one was sterilized.",
+                        NamedTextColor.YELLOW
+                    )
+                );
+            } else {
+                sterilizePlayer(sterilized, true);
+                if (roles.get(sterilized) == ContainmentRole.SOCIOPATH) {
+                    endGame(ContainmentAlignment.THIRD_PARTY, true);
+                    return;
+                }
+            }
+
+            for (Map.Entry<UUID, Location> entry : meetingReturnLocations.entrySet()) {
+                Player player = Bukkit.getPlayer(entry.getKey());
+                if (player != null && isAliveParticipant(player)) {
+                    player.teleport(entry.getValue());
+                }
+            }
+            meetingReturnLocations.clear();
+            checkWinConditions();
+        }
+
+        private UUID uniqueHighestVote(Map<UUID, Integer> counts) {
+            if (counts.isEmpty()) return null;
+            int max = Collections.max(counts.values());
+            List<UUID> leaders = counts
+                .entrySet()
+                .stream()
+                .filter(entry -> entry.getValue() == max)
+                .map(Map.Entry::getKey)
+                .toList();
+            return leaders.size() == 1 ? leaders.getFirst() : null;
+        }
+
+        private void sterilizePlayer(UUID playerId, boolean byVote) {
+            Player player = Bukkit.getPlayer(playerId);
+            if (player == null || !isAliveParticipant(player)) return;
+            sterilizedPlayers.add(playerId);
+            lockPlayer(player);
+            broadcast(
+                Component.text(
+                    player.getName() + " has been sterilized.",
+                    NamedTextColor.RED
+                )
+            );
+        }
+
+        private void setNameTagsVisible(boolean visible) {
+            OptionStatus option = visible ? OptionStatus.ALWAYS : OptionStatus.NEVER;
+            for (Team team : nameTeams.values()) {
+                team.setOption(Option.NAME_TAG_VISIBILITY, option);
+            }
+        }
+
+        @Override
+        public void onDestroy() {
+            endGame(null, false);
+            WORLD_LOBBIES.remove(world.getName(), this);
+            WORLD_LOBBIES.remove(mapWorld.getName(), this);
+            for (Player player : getPlayers()) {
+                PLAYER_LOBBIES.remove(player.getUniqueId(), this);
+            }
+            org.bukkit.event.HandlerList.unregisterAll(this);
+        }
+
+        private void giveHostItem(Player player) {
+            ItemStack item = new ItemStack(Material.COMPARATOR);
+            ItemMeta meta = item.getItemMeta();
+            meta.displayName(
+                Component.text("Containment Settings", NamedTextColor.GOLD)
+            );
+            meta.getPersistentDataContainer().set(
+                MENU_ACTION,
+                PersistentDataType.STRING,
+                "settings"
+            );
+            item.setItemMeta(meta);
+            player.getInventory().setItem(8, item);
+        }
+
+        private void giveKitSelectionItem(Player player) {
+            player.getInventory().setItem(
+                7,
+                createActionItem(
+                    Material.CHEST,
+                    "Choose Containment Kit",
+                    "kit_select"
+                )
+            );
+        }
+
+        private void openKitMenu(Player player) {
+            if (started || PLAYER_LOBBIES.get(player.getUniqueId()) != this) {
+                return;
+            }
+            List<ContainmentKit> kits = map.kits();
+            if (kits.isEmpty()) {
+                player.sendMessage(
+                    Component.text(
+                        "No kits are configured for the " +
+                            map.id() +
+                            " map yet.",
+                        NamedTextColor.RED
+                    )
+                );
+                return;
+            }
+            ContainmentMenu menu = new ContainmentMenu(
+                this,
+                MenuKind.KIT_SELECTION,
+                54,
+                Component.text("Choose a Containment Kit", NamedTextColor.GOLD)
+            );
+            menu.kits = kits;
+            for (int slot = 0; slot < kits.size() && slot < 45; slot++) {
+                ContainmentKit kit = kits.get(slot);
+                try {
+                    ItemStack icon = kit.getIcon();
+                    ItemMeta meta = icon.getItemMeta();
+                    meta.displayName(
+                        Component.text(kit.name(), NamedTextColor.GOLD)
+                    );
+                    meta.lore(
+                        List.of(
+                            Component.text(
+                                kit.description(),
+                                NamedTextColor.GRAY
+                            ),
+                            Component.text("Click to select", NamedTextColor.GREEN)
+                        )
+                    );
+                    icon.setItemMeta(meta);
+                    menu.inventory.setItem(slot, icon);
+                } catch (IllegalStateException exception) {
+                    plugin.getLogger().severe(exception.getMessage());
+                    player.sendMessage(
+                        Component.text(
+                            "A kit shulker is missing or invalid. Please notify an administrator.",
+                            NamedTextColor.RED
+                        )
+                    );
+                    return;
+                }
+            }
+            setMenuItem(
+                menu.inventory,
+                49,
+                Material.CLOCK,
+                "Random Kit",
+                "Receive a random configured kit when the match starts"
+            );
+            player.openInventory(menu.inventory);
+        }
+
+        private void openSettings(Player player) {
+            if (!isHost(player)) return;
+            ContainmentMenu menu = new ContainmentMenu(
+                this,
+                MenuKind.SETTINGS,
+                54,
+                Component.text("Containment Host Settings", NamedTextColor.GOLD)
+            );
+            int slot = 0;
+            for (ContainmentRole role : ContainmentRole.values()) {
+                ItemStack item = new ItemStack(role.icon());
+                ItemMeta meta = item.getItemMeta();
+                meta.displayName(
+                    Component.text(role.displayName(), NamedTextColor.YELLOW)
+                );
+                boolean enabled =
+                    role == ContainmentRole.SCIENTIST ||
+                    enabledRoles.contains(role);
+                meta.lore(
+                    List.of(
+                        Component.text(
+                            role == ContainmentRole.SCIENTIST
+                                ? "Always available"
+                                : enabled
+                                    ? "Enabled - click to disable"
+                                    : "Disabled - click to enable",
+                            enabled ? NamedTextColor.GREEN : NamedTextColor.RED
+                        ),
+                        Component.text(
+                            "Alignment: " + role.alignment().name(),
+                            NamedTextColor.GRAY
+                        )
+                    )
+                );
+                item.setItemMeta(meta);
+                menu.inventory.setItem(slot++, item);
+            }
+
+            setMenuItem(
+                menu.inventory,
+                20,
+                Material.RED_DYE,
+                "Fewer Infected",
+                "Current: " + requestedCount(ContainmentAlignment.INFECTED)
+            );
+            setMenuItem(
+                menu.inventory,
+                22,
+                Material.REDSTONE,
+                "Infected count",
+                "Current: " + requestedCount(ContainmentAlignment.INFECTED)
+            );
+            setMenuItem(
+                menu.inventory,
+                24,
+                Material.GLOWSTONE_DUST,
+                "More Infected",
+                "Current: " + requestedCount(ContainmentAlignment.INFECTED)
+            );
+            setMenuItem(
+                menu.inventory,
+                29,
+                Material.PURPLE_DYE,
+                "Fewer Third Parties",
+                "Current: " + requestedCount(ContainmentAlignment.THIRD_PARTY)
+            );
+            setMenuItem(
+                menu.inventory,
+                31,
+                Material.AMETHYST_SHARD,
+                "Third-party count",
+                "Current: " +
+                    requestedCount(ContainmentAlignment.THIRD_PARTY)
+            );
+            setMenuItem(
+                menu.inventory,
+                33,
+                Material.GLOWSTONE_DUST,
+                "More Third Parties",
+                "Current: " +
+                    requestedCount(ContainmentAlignment.THIRD_PARTY)
+            );
+            setMenuItem(
+                menu.inventory,
+                40,
+                Material.CLOCK,
+                "Vote duration",
+                voteDurationSeconds + " seconds - click to cycle"
+            );
+            setMenuItem(
+                menu.inventory,
+                41,
+                Material.OAK_SIGN,
+                "Vote visibility",
+                revealVotes ? "Shown after voting" : "Hidden by default"
+            );
+            setMenuItem(
+                menu.inventory,
+                49,
+                Material.LIME_CONCRETE,
+                "Start Containment",
+                getPlayers().size() + " players in this lobby"
+            );
+            player.openInventory(menu.inventory);
+        }
+
+        private void setMenuItem(
+            Inventory inventory,
+            int slot,
+            Material material,
+            String name,
+            String lore
+        ) {
+            ItemStack item = new ItemStack(material);
+            ItemMeta meta = item.getItemMeta();
+            meta.displayName(Component.text(name, NamedTextColor.YELLOW));
+            meta.lore(List.of(Component.text(lore, NamedTextColor.GRAY)));
+            item.setItemMeta(meta);
+            inventory.setItem(slot, item);
+        }
+
+        private void openVoteMenu(Player voter, boolean forceSterilization) {
+            if (!meeting || !isAliveParticipant(voter)) return;
+            ContainmentMenu menu = new ContainmentMenu(
+                this,
+                forceSterilization ? MenuKind.FORCE_VOTE : MenuKind.VOTE,
+                54,
+                Component.text(
+                    forceSterilization
+                        ? "Choose a player to sterilize"
+                        : "Containment Vote",
+                    NamedTextColor.GOLD
+                )
+            );
+            List<Player> candidates = alivePlayers();
+            menu.targets = candidates.stream().map(Player::getUniqueId).toList();
+            int slot = 0;
+            for (Player candidate : candidates) {
+                if (slot >= 45) break;
+                ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+                ItemMeta meta = head.getItemMeta();
+                meta.displayName(
+                    Component.text(
+                        playerLabel(candidate),
+                        NamedTextColor.WHITE
+                    )
+                );
+                meta.lore(
+                    List.of(Component.text("Click to select", NamedTextColor.GRAY))
+                );
+                head.setItemMeta(meta);
+                menu.inventory.setItem(slot++, head);
+            }
+            if (!forceSterilization) {
+                setMenuItem(
+                    menu.inventory,
+                    49,
+                    Material.GRAY_DYE,
+                    "Skip / no vote",
+                    "Skip counts as no vote"
+                );
+                if (
+                    roles.get(voter.getUniqueId()) ==
+                        ContainmentRole.HEAD_SCIENTIST &&
+                    !usedHeadScientistAbility.contains(voter.getUniqueId())
+                ) {
+                    setMenuItem(
+                        menu.inventory,
+                        53,
+                        Material.NETHER_STAR,
+                        "Force Sterilization",
+                        "Choose a player for the one-time ability"
+                    );
+                }
+            }
+            voter.openInventory(menu.inventory);
+        }
+
+        private String playerLabel(Player player) {
+            return "[" +
+                playerColorNames.getOrDefault(
+                    player.getUniqueId(),
+                    "unknown"
+                ) +
+                "] " +
+                player.getName();
+        }
+
+        private final Map<UUID, String> playerColorNames = new HashMap<>();
+
+        @EventHandler
+        public void onMenuClick(InventoryClickEvent event) {
+            Inventory top = event.getView().getTopInventory();
+            if (!(top.getHolder() instanceof ContainmentMenu menu)) return;
+            if (menu.lobby != this) return;
+            event.setCancelled(true);
+            if (!(event.getWhoClicked() instanceof Player player)) return;
+            if (event.getRawSlot() < 0 || event.getRawSlot() >= top.getSize()) {
+                return;
+            }
+
+            if (menu.kind == MenuKind.SETTINGS) {
+                if (!isHost(player) || started) return;
+                handleSettingsClick(player, event.getRawSlot());
+                return;
+            }
+
+            if (menu.kind == MenuKind.KIT_SELECTION) {
+                if (
+                    started ||
+                    PLAYER_LOBBIES.get(player.getUniqueId()) != this
+                ) return;
+                int slot = event.getRawSlot();
+                if (slot == 49) {
+                    kitSelections.remove(player.getUniqueId());
+                    randomKitSelections.add(player.getUniqueId());
+                    player.closeInventory();
+                    player.sendMessage(
+                        Component.text(
+                            "You will receive a random kit when the match starts.",
+                            NamedTextColor.GREEN
+                        )
+                    );
+                    return;
+                }
+                if (slot >= menu.kits.size()) return;
+                ContainmentKit kit = menu.kits.get(slot);
+                kitSelections.put(player.getUniqueId(), kit.id());
+                randomKitSelections.remove(player.getUniqueId());
+                player.closeInventory();
+                player.sendMessage(
+                    Component.text(
+                        "Selected kit: " + kit.name(),
+                        NamedTextColor.GREEN
+                    )
+                );
+                return;
+            }
+
+            if (menu.kind == MenuKind.DISGUISE) {
+                if (!isAliveParticipant(player) || meeting) return;
+                int slot = event.getRawSlot();
+                if (slot < 0 || slot >= menu.targets.size()) return;
+                applyDisguise(player, menu.targets.get(slot));
+                player.closeInventory();
+                return;
+            }
+
+            if (!isAliveParticipant(player) || !meeting) return;
+            int slot = event.getRawSlot();
+            if (menu.kind == MenuKind.VOTE && slot == 49) {
+                votes.put(player.getUniqueId(), null);
+                player.closeInventory();
+                player.sendMessage(
+                    Component.text("You skipped this vote.", NamedTextColor.GRAY)
+                );
+                return;
+            }
+            if (
+                menu.kind == MenuKind.VOTE &&
+                slot == 53 &&
+                roles.get(player.getUniqueId()) == ContainmentRole.HEAD_SCIENTIST &&
+                !usedHeadScientistAbility.contains(player.getUniqueId())
+            ) {
+                openVoteMenu(player, true);
+                return;
+            }
+            int targetIndex = slot;
+            if (targetIndex < 0 || targetIndex >= menu.targets.size()) return;
+            UUID targetId = menu.targets.get(targetIndex);
+            if (menu.kind == MenuKind.FORCE_VOTE) {
+                if (
+                    roles.get(player.getUniqueId()) !=
+                        ContainmentRole.HEAD_SCIENTIST ||
+                    !usedHeadScientistAbility.add(player.getUniqueId())
+                ) return;
+                player.closeInventory();
+                sterilizePlayer(targetId, true);
+                player.getInventory().setItem(7, null);
+                if (roles.get(targetId) == ContainmentRole.SOCIOPATH) {
+                    endGame(ContainmentAlignment.THIRD_PARTY, true);
+                    return;
+                }
+                checkWinConditions();
+                return;
+            }
+            votes.put(player.getUniqueId(), targetId);
+            player.closeInventory();
+            player.sendMessage(
+                Component.text("Your vote has been recorded.", NamedTextColor.GREEN)
+            );
+        }
+
+        private void handleSettingsClick(Player player, int slot) {
+            ContainmentRole[] rolesInMenu = ContainmentRole.values();
+            if (slot < rolesInMenu.length) {
+                ContainmentRole role = rolesInMenu[slot];
+                if (role != ContainmentRole.SCIENTIST) {
+                    if (!enabledRoles.add(role)) enabledRoles.remove(role);
+                    clampRequestedCounts();
+                }
+            } else if (slot == 20) {
+                adjustRequestedCount(ContainmentAlignment.INFECTED, -1);
+            } else if (slot == 24) {
+                adjustRequestedCount(ContainmentAlignment.INFECTED, 1);
+            } else if (slot == 29) {
+                adjustRequestedCount(ContainmentAlignment.THIRD_PARTY, -1);
+            } else if (slot == 33) {
+                adjustRequestedCount(ContainmentAlignment.THIRD_PARTY, 1);
+            } else if (slot == 40) {
+                voteDurationSeconds = switch (voteDurationSeconds) {
+                    case 30 -> 45;
+                    case 45 -> 60;
+                    default -> 30;
+                };
+            } else if (slot == 41) {
+                revealVotes = !revealVotes;
+            } else if (slot == 49) {
+                player.closeInventory();
+                startGame(player);
+                return;
+            }
+            openSettings(player);
+        }
+
+        private void adjustRequestedCount(
+            ContainmentAlignment alignment,
+            int amount
+        ) {
+            int max = enabledRoles
+                .stream()
+                .filter(role -> role.alignment() == alignment)
+                .toList()
+                .size();
+            int requested = requestedCount(alignment) + amount;
+            requestedCounts.put(alignment, Math.max(0, Math.min(max, requested)));
+        }
+
+        private void clampRequestedCounts() {
+            for (ContainmentAlignment alignment : List.of(
+                ContainmentAlignment.INFECTED,
+                ContainmentAlignment.THIRD_PARTY
+            )) {
+                int max = enabledRoles
+                    .stream()
+                    .filter(role -> role.alignment() == alignment)
+                    .toList()
+                    .size();
+                requestedCounts.put(
+                    alignment,
+                    Math.min(requestedCount(alignment), max)
+                );
+            }
+        }
+
+        private int requestedCount(ContainmentAlignment alignment) {
+            return requestedCounts.getOrDefault(alignment, 0);
+        }
+
+        private boolean isHost(Player player) {
+            return player.getUniqueId().equals(hostId);
+        }
+
+        private void startGame(Player host) {
+            if (!isHost(host) || started) return;
+            List<Player> roster = getPlayers();
+            if (roster.size() < 3) {
+                host.sendMessage(
+                    Component.text(
+                        "At least 3 players are required to start Containment.",
+                        NamedTextColor.RED
+                    )
+                );
+                return;
+            }
+            if (requestedCount(ContainmentAlignment.INFECTED) == 0) {
+                host.sendMessage(
+                    Component.text(
+                        "Enable at least one Infected role and set the Infected count above zero.",
+                        NamedTextColor.RED
+                    )
+                );
+                return;
+            }
+
+            try {
+                map.copyTo(mapWorld);
+            } catch (IllegalStateException exception) {
+                plugin.getLogger().severe(
+                    "Could not load Containment map " +
+                        map.id() +
+                        ": " +
+                        exception.getMessage()
+                );
+                host.sendMessage(
+                    Component.text(
+                        "Containment could not start because its map is unavailable.",
+                        NamedTextColor.RED
+                    )
+                );
+                return;
+            }
+            List<ContainmentKit> availableKits = map.kits();
+            if (availableKits.isEmpty()) {
+                host.sendMessage(
+                    Component.text(
+                        "No kits are configured for " +
+                            map.id() +
+                            "; players will start without kit items.",
+                        NamedTextColor.YELLOW
+                    )
+                );
+            }
+            Map<String, Map<Integer, ItemStack>> kitContents = new HashMap<>();
+            try {
+                for (ContainmentKit kit : availableKits) {
+                    kitContents.put(kit.id(), kit.getItems());
+                }
+            } catch (IllegalStateException exception) {
+                plugin.getLogger().severe(exception.getMessage());
+                host.sendMessage(
+                    Component.text(
+                        "Containment could not start because a kit shulker is missing or invalid.",
+                        NamedTextColor.RED
+                    )
+                );
+                return;
+            }
+            roles.clear();
+            participants.clear();
+            deadPlayers.clear();
+            sterilizedPlayers.clear();
+            votes.clear();
+            bodies.clear();
+            usedHeadScientistAbility.clear();
+            usedMedicalRevive.clear();
+            abilityReadyAt.clear();
+            suspiciousTrailUntil.clear();
+            lastTrailLocations.clear();
+            suspiciousTrail.clear();
+            meetingReturnLocations.clear();
+            gameTick = 0;
+            roundTicksRemaining = ELEVATOR_TICKS;
+            meeting = false;
+            started = true;
+
+            List<Player> shuffled = new ArrayList<>(roster);
+            Collections.shuffle(shuffled);
+            assignRoles(shuffled);
+            Location spawn = map.meetingRoomSpawn(mapWorld);
+            for (Player player : shuffled) {
+                UUID id = player.getUniqueId();
+                participants.add(id);
+                originalGameModes.put(id, player.getGameMode());
+                originalHealth.put(id, player.getHealth());
+                originalFoodLevels.put(id, player.getFoodLevel());
+                originalSaturation.put(id, player.getSaturation());
+                originalPotionEffects.put(
+                    id,
+                    new ArrayList<>(player.getActivePotionEffects())
+                );
+                originalInvisible.put(id, player.isInvisible());
+                originalInvulnerable.put(id, player.isInvulnerable());
+                originalListNames.put(id, player.getPlayerListName());
+                originalProfiles.put(id, player.getPlayerProfile().clone());
+                Set<UUID> hiddenFrom = new HashSet<>();
+                for (Player viewer : Bukkit.getOnlinePlayers()) {
+                    if (!viewer.canSee(player)) {
+                        hiddenFrom.add(viewer.getUniqueId());
+                    }
+                }
+                originallyHiddenFrom.put(id, hiddenFrom);
+                originalInventories.put(
+                    id,
+                    cloneItems(player.getInventory().getStorageContents())
+                );
+                ItemStack originalOffHand = player
+                    .getInventory()
+                    .getItemInOffHand();
+                originalOffHands.put(
+                    id,
+                    originalOffHand == null ? null : originalOffHand.clone()
+                );
+                originalArmorContents.put(
+                    id,
+                    cloneItems(player.getInventory().getArmorContents())
+                );
+                player.setGameMode(GameMode.ADVENTURE);
+                player.setFoodLevel(20);
+                player.setSaturation(20);
+                player.getInventory().clear();
+                player.getInventory().setArmorContents(new ItemStack[4]);
+                if (!player.teleport(spawn)) {
+                    plugin.getLogger().severe(
+                        "Could not move player into Containment map: " +
+                            player.getName()
+                    );
+                    host.sendMessage(
+                        Component.text(
+                            "Containment could not start because a player could not be moved into the map.",
+                            NamedTextColor.RED
+                        )
+                    );
+                    endGame(null, false);
+                    return;
+                }
+                giveKitItems(player, availableKits, kitContents);
+                giveVoteItem(player);
+                giveRoleAbilityItem(player);
+                player.sendMessage(
+                    Component.text(
+                        "Your role: " + roles.get(id).displayName(),
+                        NamedTextColor.GOLD
+                    )
+                );
+            }
+            assignArmorColors(shuffled);
+
+            elevatorBar = Bukkit.createBossBar(
+                "Elevator arrival: 08:00",
+                BarColor.YELLOW,
+                BarStyle.SOLID
+            );
+            for (Player player : shuffled) elevatorBar.addPlayer(player);
+            spreadTicksRemaining =
+                ThreadLocalRandom.current().nextInt(15, 21) * 20;
+            map.openMeetingRoom(mapWorld);
+            broadcast(
+                Component.text(
+                    "Containment has begun. Spread out before the meeting room seals.",
+                    NamedTextColor.YELLOW
+                )
+            );
+        }
+
+        private void giveKitItems(
+            Player player,
+            List<ContainmentKit> availableKits,
+            Map<String, Map<Integer, ItemStack>> kitContents
+        ) {
+            if (availableKits.isEmpty()) return;
+            String selectedId = kitSelections.get(player.getUniqueId());
+            ContainmentKit selectedKit = availableKits
+                .stream()
+                .filter(kit -> kit.id().equals(selectedId))
+                .findFirst()
+                .orElse(null);
+            if (
+                selectedKit == null ||
+                randomKitSelections.contains(player.getUniqueId())
+            ) {
+                selectedKit = availableKits.get(
+                    ThreadLocalRandom.current().nextInt(availableKits.size())
+                );
+            }
+
+            Map<Integer, ItemStack> contents = kitContents.get(selectedKit.id());
+            if (contents == null) {
+                plugin.getLogger().severe(
+                    "No cached contents for Containment kit " + selectedKit.id()
+                );
+                return;
+            }
+            int inventorySlot = 0;
+            for (Map.Entry<Integer, ItemStack> content : contents.entrySet()) {
+                ItemStack item = content.getValue().clone();
+                switch (content.getKey()) {
+                    case 0 -> {
+                        player.getInventory().setItemInOffHand(item);
+                        continue;
+                    }
+                    case 1 -> {
+                        player.getInventory().setHelmet(item);
+                        continue;
+                    }
+                    case 2 -> {
+                        player.getInventory().setChestplate(item);
+                        continue;
+                    }
+                    case 3 -> {
+                        player.getInventory().setLeggings(item);
+                        continue;
+                    }
+                    case 4 -> {
+                        player.getInventory().setBoots(item);
+                        continue;
+                    }
+                    default -> {}
+                }
+                while (inventorySlot == 7 || inventorySlot == 8) {
+                    inventorySlot++;
+                }
+                if (inventorySlot >= player.getInventory().getStorageContents().length) {
+                    player.sendMessage(
+                        Component.text(
+                            "Some kit items could not fit in your inventory.",
+                            NamedTextColor.RED
+                        )
+                    );
+                    break;
+                }
+                player.getInventory().setItem(inventorySlot++, item);
+            }
+            kitSelections.remove(player.getUniqueId());
+            randomKitSelections.remove(player.getUniqueId());
+            player.sendMessage(
+                Component.text(
+                    "Your kit: " + selectedKit.name(),
+                    NamedTextColor.GOLD
+                )
+            );
+        }
+
+        private void assignRoles(List<Player> shuffled) {
+            Set<ContainmentRole> assignedUniqueRoles = EnumSet.noneOf(
+                ContainmentRole.class
+            );
+            List<Player> available = new ArrayList<>(shuffled);
+            assignFactionRoles(
+                available,
+                ContainmentAlignment.INFECTED,
+                assignedUniqueRoles
+            );
+            assignFactionRoles(
+                available,
+                ContainmentAlignment.THIRD_PARTY,
+                assignedUniqueRoles
+            );
+            assignFactionRoles(
+                available,
+                ContainmentAlignment.SCIENTIST,
+                assignedUniqueRoles
+            );
+            for (Player player : available) {
+                roles.put(player.getUniqueId(), ContainmentRole.SCIENTIST);
+            }
+        }
+
+        private void assignFactionRoles(
+            List<Player> available,
+            ContainmentAlignment alignment,
+            Set<ContainmentRole> assignedUniqueRoles
+        ) {
+            int slots = alignment == ContainmentAlignment.SCIENTIST
+                ? available.size()
+                : requestedCount(alignment);
+            List<ContainmentRole> candidates = enabledRoles
+                .stream()
+                .filter(role -> role.alignment() == alignment)
+                .filter(role -> !assignedUniqueRoles.contains(role))
+                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
+            Collections.shuffle(candidates);
+            int assigned = 0;
+            while (
+                assigned < slots &&
+                !available.isEmpty() &&
+                !candidates.isEmpty()
+            ) {
+                ContainmentRole role = candidates.removeFirst();
+                Player player = available.removeFirst();
+                roles.put(player.getUniqueId(), role);
+                assignedUniqueRoles.add(role);
+                assigned++;
+            }
+        }
+
+        private void assignArmorColors(List<Player> players) {
+            List<DyeColor> colors = new ArrayList<>(List.of(DyeColor.values()));
+            Collections.shuffle(colors);
+            for (int i = 0; i < players.size(); i++) {
+                Player player = players.get(i);
+                DyeColor dye = colors.get(i % colors.size());
+                String colorName = dye.name().toLowerCase().replace('_', ' ');
+                playerColorNames.put(player.getUniqueId(), colorName);
+                String teamName = "ct" + player
+                    .getUniqueId()
+                    .toString()
+                    .replace("-", "")
+                    .substring(0, 14);
+                Team oldTeam = SnapshotPvpPlugin.scoreboard.getEntryTeam(
+                    player.getName()
+                );
+                previousTeams.put(player.getUniqueId(), oldTeam);
+                if (oldTeam != null) oldTeam.removeEntry(player.getName());
+                Team nameTeam = SnapshotPvpPlugin.scoreboard.getTeam(teamName);
+                if (nameTeam == null) {
+                    nameTeam = SnapshotPvpPlugin.scoreboard.registerNewTeam(
+                        teamName
+                    );
+                }
+                nameTeam.prefix(
+                    Component.text(
+                        "[" + colorName + "] ",
+                        colorFor(dye)
+                    )
+                );
+                nameTeam.setOption(
+                    Option.NAME_TAG_VISIBILITY,
+                    OptionStatus.NEVER
+                );
+                nameTeam.addEntry(player.getName());
+                nameTeams.put(player.getUniqueId(), nameTeam);
+                player.setPlayerListName(
+                    legacyColorFor(dye) +
+                        "[" +
+                        colorName +
+                        "] " +
+                        player.getName()
+                );
+                ItemStack[] armor = player.getInventory().getArmorContents();
+                Material[] leatherPieces = {
+                    Material.LEATHER_BOOTS,
+                    Material.LEATHER_LEGGINGS,
+                    Material.LEATHER_CHESTPLATE,
+                    Material.LEATHER_HELMET,
+                };
+                for (int armorSlot = 0; armorSlot < armor.length; armorSlot++) {
+                    ItemStack piece = armor[armorSlot];
+                    if (piece == null || piece.getType().isAir()) {
+                        armor[armorSlot] = dyedLeather(
+                            leatherPieces[armorSlot],
+                            dye
+                        );
+                    } else if (isLeatherArmor(piece.getType())) {
+                        LeatherArmorMeta meta = (LeatherArmorMeta) piece.getItemMeta();
+                        meta.setColor(dye.getColor());
+                        piece.setItemMeta(meta);
+                    }
+                }
+                player.getInventory().setArmorContents(armor);
+            }
+        }
+
+        private boolean isLeatherArmor(Material material) {
+            return material == Material.LEATHER_BOOTS ||
+                material == Material.LEATHER_LEGGINGS ||
+                material == Material.LEATHER_CHESTPLATE ||
+                material == Material.LEATHER_HELMET;
+        }
+
+        private ItemStack dyedLeather(Material material, DyeColor dye) {
+            ItemStack item = new ItemStack(material);
+            LeatherArmorMeta meta = (LeatherArmorMeta) item.getItemMeta();
+            meta.setColor(dye.getColor());
+            item.setItemMeta(meta);
+            return item;
+        }
+
+        private ItemStack[] cloneItems(ItemStack[] items) {
+            ItemStack[] result = new ItemStack[items.length];
+            for (int i = 0; i < items.length; i++) {
+                result[i] = items[i] == null ? null : items[i].clone();
+            }
+            return result;
+        }
+
+        private NamedTextColor colorFor(DyeColor dye) {
+            return switch (dye) {
+                case BLACK -> NamedTextColor.BLACK;
+                case BLUE -> NamedTextColor.DARK_BLUE;
+                case BROWN -> NamedTextColor.GOLD;
+                case CYAN -> NamedTextColor.DARK_AQUA;
+                case GRAY -> NamedTextColor.DARK_GRAY;
+                case GREEN -> NamedTextColor.DARK_GREEN;
+                case LIGHT_BLUE -> NamedTextColor.AQUA;
+                case LIGHT_GRAY -> NamedTextColor.GRAY;
+                case LIME -> NamedTextColor.GREEN;
+                case MAGENTA -> NamedTextColor.LIGHT_PURPLE;
+                case ORANGE -> NamedTextColor.GOLD;
+                case PINK -> NamedTextColor.LIGHT_PURPLE;
+                case PURPLE -> NamedTextColor.DARK_PURPLE;
+                case RED -> NamedTextColor.RED;
+                case WHITE -> NamedTextColor.WHITE;
+                case YELLOW -> NamedTextColor.YELLOW;
+            };
+        }
+
+        private ChatColor legacyColorFor(DyeColor dye) {
+            return switch (dye) {
+                case BLACK -> ChatColor.BLACK;
+                case BLUE -> ChatColor.DARK_BLUE;
+                case BROWN, ORANGE -> ChatColor.GOLD;
+                case CYAN -> ChatColor.DARK_AQUA;
+                case GRAY -> ChatColor.DARK_GRAY;
+                case GREEN -> ChatColor.DARK_GREEN;
+                case LIGHT_BLUE -> ChatColor.AQUA;
+                case LIGHT_GRAY -> ChatColor.GRAY;
+                case LIME -> ChatColor.GREEN;
+                case MAGENTA, PINK -> ChatColor.LIGHT_PURPLE;
+                case PURPLE -> ChatColor.DARK_PURPLE;
+                case RED -> ChatColor.RED;
+                case WHITE -> ChatColor.WHITE;
+                case YELLOW -> ChatColor.YELLOW;
+            };
+        }
+
+        private void giveVoteItem(Player player) {
+            ItemStack item = new ItemStack(Material.PAPER);
+            ItemMeta meta = item.getItemMeta();
+            meta.displayName(
+                Component.text("Open Vote", NamedTextColor.GOLD)
+            );
+            meta.getPersistentDataContainer().set(
+                MENU_ACTION,
+                PersistentDataType.STRING,
+                "vote"
+            );
+            item.setItemMeta(meta);
+            player.getInventory().setItem(8, item);
+        }
+
+        private void giveRoleAbilityItem(Player player) {
+            ContainmentRole role = roles.get(player.getUniqueId());
+            if (role == ContainmentRole.DOPPELGANGER) {
+                player.getInventory().setItem(
+                    7,
+                    createActionItem(
+                        Material.ENDER_EYE,
+                        "Copy Appearance",
+                        "doppel"
+                    )
+                );
+            } else if (role == ContainmentRole.SUSPICIOUS_STEW) {
+                player.getInventory().setItem(
+                    7,
+                    createActionItem(
+                        Material.SUSPICIOUS_STEW,
+                        "Suspicious Stew",
+                        "stew"
+                    )
+                );
+            }
+        }
+
+        private ItemStack createActionItem(
+            Material material,
+            String name,
+            String action
+        ) {
+            ItemStack item = new ItemStack(material);
+            ItemMeta meta = item.getItemMeta();
+            meta.displayName(Component.text(name, NamedTextColor.GOLD));
+            meta.getPersistentDataContainer().set(
+                MENU_ACTION,
+                PersistentDataType.STRING,
+                action
+            );
+            item.setItemMeta(meta);
+            return item;
+        }
+
+        private void openDisguiseMenu(Player player) {
+            if (
+                roles.get(player.getUniqueId()) != ContainmentRole.DOPPELGANGER ||
+                !isAliveParticipant(player)
+            ) return;
+            if (!abilityReady(player)) {
+                sendAbilityCooldown(player);
+                return;
+            }
+            ContainmentMenu menu = new ContainmentMenu(
+                this,
+                MenuKind.DISGUISE,
+                54,
+                Component.text("Copy a Player's Appearance", NamedTextColor.GOLD)
+            );
+            List<Player> candidates = alivePlayers();
+            menu.targets = candidates.stream().map(Player::getUniqueId).toList();
+            int slot = 0;
+            for (Player candidate : candidates) {
+                if (slot >= 45) break;
+                ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+                ItemMeta meta = head.getItemMeta();
+                meta.displayName(
+                    Component.text(candidate.getName(), NamedTextColor.WHITE)
+                );
+                head.setItemMeta(meta);
+                menu.inventory.setItem(slot++, head);
+            }
+            player.openInventory(menu.inventory);
+        }
+
+        private void applyDisguise(Player doppelganger, UUID targetId) {
+            if (!abilityReady(doppelganger)) {
+                sendAbilityCooldown(doppelganger);
+                return;
+            }
+            Player target = Bukkit.getPlayer(targetId);
+            if (target == null || !isAliveParticipant(target)) return;
+            PlayerProfile copiedProfile = doppelganger
+                .getPlayerProfile()
+                .clone();
+            copiedProfile.setTextures(target.getPlayerProfile().getTextures());
+            doppelganger.setPlayerProfile(copiedProfile);
+            doppelganger.getInventory().setArmorContents(
+                cloneItems(target.getInventory().getArmorContents())
+            );
+            doppelganger.addPotionEffect(
+                new PotionEffect(PotionEffectType.STRENGTH, 20 * 60 * 8, 0)
+            );
+            doppelganger.addPotionEffect(
+                new PotionEffect(PotionEffectType.SPEED, 20 * 60 * 8, 0)
+            );
+            abilityReadyAt.put(
+                doppelganger.getUniqueId(),
+                gameTick + INFECTED_COOLDOWN_TICKS
+            );
+            doppelganger.sendMessage(
+                Component.text(
+                    doppelganger.getName() +
+                        " copied " +
+                        target.getName() +
+                        "'s appearance.",
+                    NamedTextColor.DARK_PURPLE
+                )
+            );
+        }
+
+        private void activateSuspiciousStew(Player player) {
+            if (
+                roles.get(player.getUniqueId()) !=
+                    ContainmentRole.SUSPICIOUS_STEW ||
+                !isAliveParticipant(player)
+            ) return;
+            if (!abilityReady(player)) {
+                sendAbilityCooldown(player);
+                return;
+            }
+            abilityReadyAt.put(
+                player.getUniqueId(),
+                gameTick + INFECTED_COOLDOWN_TICKS
+            );
+            suspiciousTrailUntil.put(player.getUniqueId(), gameTick + 10 * 20);
+            player.addPotionEffect(
+                new PotionEffect(PotionEffectType.SPEED, 10 * 20, 1)
+            );
+            for (Player target : alivePlayers()) {
+                target.addPotionEffect(
+                    new PotionEffect(PotionEffectType.BLINDNESS, 15 * 20, 0)
+                );
+            }
+            broadcast(
+                Component.text(
+                    "Suspicious Stew released a blinding green trail!",
+                    NamedTextColor.GREEN
+                )
+            );
+        }
+
+        private boolean abilityReady(Player player) {
+            return gameTick >= abilityReadyAt.getOrDefault(
+                player.getUniqueId(),
+                0
+            );
+        }
+
+        private void sendAbilityCooldown(Player player) {
+            int remaining =
+                abilityReadyAt.getOrDefault(
+                    player.getUniqueId(),
+                    gameTick
+                ) - gameTick;
+            player.sendMessage(
+                Component.text(
+                    "Ability ready in " + (remaining + 19) / 20 + " seconds.",
+                    NamedTextColor.YELLOW
+                )
+            );
+        }
+
+        private void tickSuspiciousTrails() {
+            suspiciousTrailUntil.entrySet().removeIf(entry -> {
+                Player source = Bukkit.getPlayer(entry.getKey());
+                return entry.getValue() <= gameTick ||
+                    source == null ||
+                    !isAliveParticipant(source);
+            });
+            lastTrailLocations
+                .keySet()
+                .removeIf(id -> !suspiciousTrailUntil.containsKey(id));
+            for (UUID id : suspiciousTrailUntil.keySet()) {
+                Player source = Bukkit.getPlayer(id);
+                if (source != null) {
+                    Location location = source.getLocation().add(0, 0.15, 0);
+                    Location previous = lastTrailLocations.get(id);
+                    if (
+                        previous == null ||
+                        previous.distanceSquared(location) >= 0.16
+                    ) {
+                        suspiciousTrail.add(
+                            new TrailPoint(id, location, gameTick + 10 * 20)
+                        );
+                        lastTrailLocations.put(id, location.clone());
+                    }
+                }
+            }
+            suspiciousTrail.removeIf(point -> point.expiresAtTick() <= gameTick);
+            for (TrailPoint point : suspiciousTrail) {
+                if (gameTick % 4 == 0) {
+                    point.location()
+                        .getWorld()
+                        .spawnParticle(
+                            Particle.HAPPY_VILLAGER,
+                            point.location(),
+                            1,
+                            0.1,
+                            0.05,
+                            0.1,
+                            0
+                        );
+                }
+                for (Player target : alivePlayers()) {
+                    if (
+                        target.getLocation().distanceSquared(point.location()) <=
+                        0.36 &&
+                        !target.getUniqueId().equals(point.ownerId())
+                    ) killPlayer(target);
+                }
+            }
+        }
+
+        private void updateElevatorBar() {
+            if (elevatorBar == null) return;
+            elevatorBar.setProgress(
+                Math.max(0, Math.min(1, (double) roundTicksRemaining / ELEVATOR_TICKS))
+            );
+            int seconds = Math.max(0, roundTicksRemaining / 20);
+            elevatorBar.setTitle(
+                String.format(
+                    "Elevator arrival: %02d:%02d",
+                    seconds / 60,
+                    seconds % 60
+                )
+            );
+        }
+
+        private void checkWinConditions() {
+            if (!started || meeting) return;
+            int scientists = countAlive(ContainmentAlignment.SCIENTIST);
+            int infected = countAlive(ContainmentAlignment.INFECTED);
+            int thirdParties = countAlive(ContainmentAlignment.THIRD_PARTY);
+
+            if (scientists > 0 && infected == 0 && thirdParties == 0) {
+                endGame(ContainmentAlignment.SCIENTIST, true);
+            } else if (scientists == 0 && infected > 0) {
+                endGame(ContainmentAlignment.INFECTED, true);
+            } else if (roundTicksRemaining <= 0 && scientists > 0) {
+                endGame(ContainmentAlignment.SCIENTIST, true);
+            }
+        }
+
+        private int countAlive(ContainmentAlignment alignment) {
+            int count = 0;
+            for (UUID id : participants) {
+                ContainmentRole role = roles.get(id);
+                if (
+                    role != null &&
+                    role.alignment() == alignment &&
+                    !deadPlayers.contains(id) &&
+                    !sterilizedPlayers.contains(id)
+                ) count++;
+            }
+            return count;
+        }
+
+        private void endGame(
+            ContainmentAlignment winner,
+            boolean announce
+        ) {
+            if (!started && bodies.isEmpty()) return;
+            if (announce && winner != null) {
+                Component title = Component.text(
+                    "Containment winner: " + winner.name().replace('_', ' '),
+                    NamedTextColor.GOLD
+                ).decorate(TextDecoration.BOLD);
+                broadcast(title);
+                for (UUID id : participants) {
+                    ContainmentRole role = roles.get(id);
+                    Player player = Bukkit.getPlayer(id);
+                    broadcast(
+                        Component.text(
+                            (player == null ? id.toString() : player.getName()) +
+                                " — " +
+                                (role == null ? "Unknown" : role.displayName()),
+                            NamedTextColor.GRAY
+                        )
+                    );
+                }
+            }
+            started = false;
+            meeting = false;
+            spreadTicksRemaining = 0;
+            if (elevatorBar != null) {
+                elevatorBar.removeAll();
+                elevatorBar = null;
+            }
+            for (Body body : bodies.values()) body.entity.remove();
+            bodies.clear();
+            map.closeMeetingRoom(mapWorld);
+            for (UUID id : new HashSet<>(participants)) {
+                Player player = Bukkit.getPlayer(id);
+                if (player != null) {
+                    restorePlayer(player);
+                    if (player.getWorld().equals(mapWorld)) {
+                        player.teleport(world.getSpawnLocation());
+                    }
+                }
+            }
+            roles.clear();
+            kitSelections.clear();
+            participants.clear();
+            deadPlayers.clear();
+            sterilizedPlayers.clear();
+            votes.clear();
+            usedHeadScientistAbility.clear();
+            usedMedicalRevive.clear();
+            randomKitSelections.clear();
+            abilityReadyAt.clear();
+            meetingReturnLocations.clear();
+            playerColorNames.clear();
+            originalGameModes.clear();
+            originalHealth.clear();
+            originalFoodLevels.clear();
+            originalSaturation.clear();
+            originalPotionEffects.clear();
+            originalInvisible.clear();
+            originalInvulnerable.clear();
+            originalListNames.clear();
+            originalInventories.clear();
+            originalArmorContents.clear();
+            originalOffHands.clear();
+            originalWalkSpeeds.clear();
+            originalProfiles.clear();
+            originallyHiddenFrom.clear();
+            nameTeams.clear();
+            previousTeams.clear();
+        }
+
+        private void restorePlayer(Player player) {
+            UUID id = player.getUniqueId();
+            boolean hasMatchSnapshot = originalProfiles.containsKey(id);
+            Team nameTeam = nameTeams.remove(id);
+            if (nameTeam != null) {
+                nameTeam.removeEntry(player.getName());
+                if (nameTeam.getEntries().isEmpty()) nameTeam.unregister();
+            }
+            Team oldTeam = previousTeams.remove(id);
+            if (oldTeam != null && oldTeam.getName() != null) {
+                oldTeam.addEntry(player.getName());
+            }
+            if (hasMatchSnapshot) {
+                player.setPlayerProfile(originalProfiles.get(id).clone());
+                Set<UUID> hiddenFrom = originallyHiddenFrom.getOrDefault(
+                    id,
+                    Set.of()
+                );
+                for (Player viewer : Bukkit.getOnlinePlayers()) {
+                    if (!hiddenFrom.contains(viewer.getUniqueId())) {
+                        viewer.showPlayer(plugin, player);
+                    }
+                }
+                player.setInvisible(originalInvisible.getOrDefault(id, false));
+                player.setInvulnerable(
+                    originalInvulnerable.getOrDefault(id, false)
+                );
+                for (PotionEffect effect : player.getActivePotionEffects()) {
+                    player.removePotionEffect(effect.getType());
+                }
+                for (PotionEffect effect : originalPotionEffects.getOrDefault(
+                    id,
+                    List.of()
+                )) {
+                    player.addPotionEffect(effect);
+                }
+            }
+            Float walkSpeed = originalWalkSpeeds.remove(id);
+            if (walkSpeed != null) player.setWalkSpeed(walkSpeed);
+            String originalListName = originalListNames.get(id);
+            if (originalListName != null) {
+                player.setPlayerListName(originalListName);
+            } else {
+                player.setPlayerListName(null);
+            }
+            GameMode originalMode = originalGameModes.get(id);
+            if (originalMode != null) player.setGameMode(originalMode);
+            if (hasMatchSnapshot) {
+                Double health = originalHealth.get(id);
+                if (health != null) {
+                    player.setHealth(
+                        Math.min(
+                            health,
+                            player.getAttribute(Attribute.MAX_HEALTH).getValue()
+                        )
+                    );
+                }
+                Integer foodLevel = originalFoodLevels.get(id);
+                if (foodLevel != null) player.setFoodLevel(foodLevel);
+                Float saturation = originalSaturation.get(id);
+                if (saturation != null) player.setSaturation(saturation);
+                player.setFireTicks(0);
+                ItemStack[] originalContents = originalInventories.get(id);
+                player.getInventory().setStorageContents(
+                    cloneItems(originalContents)
+                );
+                ItemStack originalOffHand = originalOffHands.get(id);
+                player
+                    .getInventory()
+                    .setItemInOffHand(
+                        originalOffHand == null
+                            ? null
+                            : originalOffHand.clone()
+                    );
+                ItemStack[] originalArmor = originalArmorContents.get(id);
+                player
+                    .getInventory()
+                    .setArmorContents(cloneItems(originalArmor));
+            } else {
+                player.getInventory().clear();
+            }
+        }
+
+        private boolean isAliveParticipant(Player player) {
+            UUID id = player.getUniqueId();
+            return (
+                isMatchParticipant(player) &&
+                !deadPlayers.contains(id) &&
+                !sterilizedPlayers.contains(id)
+            );
+        }
+
+        private List<Player> alivePlayers() {
+            return getPlayers()
+                .stream()
+                .filter(this::isAliveParticipant)
+                .toList();
+        }
+
+        private void broadcast(Component message) {
+            for (Player player : getPlayers()) player.sendMessage(message);
+        }
+
+        private record Body(UUID victimId, ArmorStand entity, int readyAtTick) {}
+
+        private record TrailPoint(UUID ownerId, Location location, int expiresAtTick) {}
+
+        private enum MenuKind {
+            SETTINGS,
+            KIT_SELECTION,
+            VOTE,
+            FORCE_VOTE,
+            DISGUISE,
+        }
+
+        private final class ContainmentMenu implements InventoryHolder {
+
+            private final ContainmentLobbyInstance lobby;
+            private final MenuKind kind;
+            private final Inventory inventory;
+            private List<UUID> targets = List.of();
+            private List<ContainmentKit> kits = List.of();
+
+            private ContainmentMenu(
+                ContainmentLobbyInstance lobby,
+                MenuKind kind,
+                int size,
+                Component title
+            ) {
+                this.lobby = lobby;
+                this.kind = kind;
+                this.inventory = Bukkit.createInventory(this, size, title);
+            }
+
+            @Override
+            public Inventory getInventory() {
+                return inventory;
+            }
+        }
+    }
+}

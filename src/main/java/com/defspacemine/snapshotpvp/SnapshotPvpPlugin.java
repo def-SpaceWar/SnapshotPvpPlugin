@@ -4,9 +4,11 @@ import com.defspacemine.snapshotpvp.customegg.CustomEggListener;
 import com.defspacemine.snapshotpvp.enchantment.EnchantmentListener;
 import com.defspacemine.snapshotpvp.lobby.LobbyManager;
 import com.defspacemine.snapshotpvp.lobby.ManaKitLobbyType;
+import com.defspacemine.snapshotpvp.lobby.ContainmentLobbyType;
 import com.defspacemine.snapshotpvp.manakit.ManaKit;
 import com.defspacemine.snapshotpvp.manakit.ManaKitListener;
 import com.defspacemine.snapshotpvp.scoreboard.GlobalScoreboardManager;
+import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
 import com.destroystokyo.paper.event.player.PlayerJumpEvent;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -20,8 +22,10 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameRules;
@@ -62,6 +66,7 @@ import org.bukkit.scoreboard.Team;
 public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
 
     public static SnapshotPvpPlugin instance;
+    private BlindnessVisibilityListener blindnessVisibilityListener;
 
     public static final NamespacedKey BLOCK_KNOCKBACK_REDUCTION =
         new NamespacedKey("combatium", "knockback_reduction");
@@ -272,6 +277,8 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
             .getMainScoreboard();
         pluginManager = server.getPluginManager();
 
+        blindnessVisibilityListener = new BlindnessVisibilityListener(this);
+        pluginManager.registerEvents(blindnessVisibilityListener, this);
         new WeatherManager(this);
         pluginManager.registerEvents(new AntiSwapExploit(this), this);
         pluginManager.registerEvents(new CustomEggListener(this), this);
@@ -279,6 +286,7 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
         pluginManager.registerEvents(new ManaKitListener(this), this);
         new LobbyManager(this);
         new GlobalScoreboardManager(this);
+        new GlobalTablistManager(this);
 
         getLifecycleManager().registerEventHandler(
             LifecycleEvents.COMMANDS,
@@ -287,6 +295,30 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
                     Commands.literal("hub")
                         .executes((CommandContext<CommandSourceStack> ctx) -> {
                             hub(ctx.getSource().getExecutor());
+                            return Command.SINGLE_SUCCESS;
+                        })
+                        .build()
+                );
+
+                commands.registrar().register(
+                    Commands.literal("discord")
+                        .executes(ctx -> {
+                            String url = GlobalTablistManager.DISCORD_URL;
+                            ctx.getSource()
+                                .getSender()
+                                .sendMessage(
+                                    Component.text(
+                                        "Discord: ",
+                                        NamedTextColor.GOLD
+                                    ).append(
+                                        Component.text(
+                                            url,
+                                            NamedTextColor.AQUA
+                                        )
+                                            .decorate(TextDecoration.UNDERLINED)
+                                            .clickEvent(ClickEvent.openUrl(url))
+                                    )
+                                );
                             return Command.SINGLE_SUCCESS;
                         })
                         .build()
@@ -527,10 +559,14 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (blindnessVisibilityListener != null) {
+            blindnessVisibilityListener.clearHiddenEntities();
+        }
         if (LobbyManager.instance != null) {
             LobbyManager.instance.onDestroy();
         }
         GlobalScoreboardManager.scoreboardHandlerRegistry.clear();
+        GlobalTablistManager.tablistHandlerRegistry.clear();
         HandlerList.unregisterAll((org.bukkit.plugin.Plugin) this);
     }
 
@@ -553,13 +589,36 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         Player player = e.getPlayer();
-        server.sendMessage(Component.text(player.getName() + " joined. :D"));
+        e.joinMessage(null);
+        if (ContainmentLobbyType.isContainmentWorldName(player.getWorld().getName())) {
+            return;
+        }
+        Component message = Component.text(player.getName() + " joined. :D");
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            if (
+                !ContainmentLobbyType.isContainmentWorldName(
+                    viewer.getWorld().getName()
+                )
+            ) viewer.sendMessage(message);
+        }
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         Player player = e.getPlayer();
-        server.sendMessage(Component.text(player.getName() + " left. ;["));
+        e.quitMessage(null);
+        if (ContainmentLobbyType.isContainmentWorldName(player.getWorld().getName())) {
+            return;
+        }
+        Component message = Component.text(player.getName() + " left. ;[");
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            if (
+                viewer != player &&
+                !ContainmentLobbyType.isContainmentWorldName(
+                    viewer.getWorld().getName()
+                )
+            ) viewer.sendMessage(message);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

@@ -11,6 +11,7 @@ import com.defspacemine.snapshotpvp.map.GameMap;
 import com.defspacemine.snapshotpvp.map.GameMapRegistry;
 import com.defspacemine.snapshotpvp.map.GameMapRegistry.GamemodeCompatibility;
 import com.defspacemine.snapshotpvp.map.GameMapRegistry.MapDefinition;
+import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
 import com.destroystokyo.paper.event.player.PlayerStartSpectatingEntityEvent;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -190,7 +191,6 @@ public class ManaKitLobbyType extends LobbyType {
         private final Set<UUID> pendingJoiners = new HashSet<>();
         private final Set<UUID> earlyEndVotes = new HashSet<>();
         private final Set<UUID> eliminatedSpectators = new HashSet<>();
-        private int tabUpdateTicks;
         private boolean resetAfterMatch;
 
         public ManaKitLobbyInstance(World world) {
@@ -224,6 +224,18 @@ public class ManaKitLobbyType extends LobbyType {
                 );
             }
             shadowMap = loadedShadowMap;
+            GlobalTablistManager.registerTablistHandler(
+                world.getName(),
+                ManaKitListener.instance::setManaKitTablist
+            );
+            GlobalTablistManager.registerTablistHandler(
+                mapWorld.getName(),
+                ManaKitListener.instance::setManaKitTablist
+            );
+            GlobalTablistManager.registerTablistHandler(
+                shadowMap.getName(),
+                ManaKitListener.instance::setManaKitTablist
+            );
             clearCombatWorldBlocks();
             SnapshotPvpPlugin.pluginManager.registerEvents(
                 this,
@@ -275,9 +287,12 @@ public class ManaKitLobbyType extends LobbyType {
             }
         }
 
-        private void updateLobbyTabList() {
+        public void updateTablist(Player player) {
             List<Player> lobbyPlayers = getPlayers();
-            if (lobbyPlayers == null) return;
+            if (lobbyPlayers == null || !lobbyPlayers.contains(player)) {
+                GlobalTablistManager.setDefaultTablist(player);
+                return;
+            }
             String map = selectedMap == null ? "Voting" : mapName(selectedMap);
             String mode =
                 selectedMode == null ? "Voting" : modeName(selectedMode);
@@ -310,18 +325,11 @@ public class ManaKitLobbyType extends LobbyType {
                 )
                 .build();
 
-            for (Player player : lobbyPlayers) {
-                player.sendPlayerListHeaderAndFooter(header, footer);
-            }
+            player.sendPlayerListHeaderAndFooter(header, footer);
         }
 
         public void onTick() {
             if (resetAfterMatch) return;
-            tabUpdateTicks++;
-            if (tabUpdateTicks >= 20) {
-                tabUpdateTicks = 0;
-                updateLobbyTabList();
-            }
             if (
                 lobbyState == LobbyState.KIT_SELECTION ||
                 lobbyState == LobbyState.IN_GAME
@@ -423,6 +431,9 @@ public class ManaKitLobbyType extends LobbyType {
         }
 
         public void onDestroy() {
+            GlobalTablistManager.removeTablistHandler(world.getName());
+            GlobalTablistManager.removeTablistHandler(mapWorld.getName());
+            GlobalTablistManager.removeTablistHandler(shadowMap.getName());
             choiceGuis.clear();
             readyPlayers.clear();
             List<Player> players = getPlayers();
@@ -475,7 +486,7 @@ public class ManaKitLobbyType extends LobbyType {
                 other.showPlayer(SnapshotPvpPlugin.instance, player);
             }
             updateLobbyTabVisibility();
-            updateLobbyTabList();
+            GlobalTablistManager.setDefaultTablist(player);
             if (lobbyState == LobbyState.IN_GAME && !pendingJoiners.isEmpty()) {
                 if (matchPlayers.isEmpty()) {
                     finishMatch(
@@ -496,7 +507,7 @@ public class ManaKitLobbyType extends LobbyType {
             player.removeScoreboardTag("fighting");
             player.removeScoreboardTag("combat");
             updateLobbyTabVisibility();
-            updateLobbyTabList();
+            updateTablist(player);
             if (lobbyState == LobbyState.IN_GAME) {
                 player.hideBossBar(phaseBossBar);
                 matchPlayers.add(playerId);

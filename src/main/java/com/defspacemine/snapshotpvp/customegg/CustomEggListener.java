@@ -45,6 +45,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Arrow;
+import org.bukkit.entity.Creaking;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -584,11 +585,11 @@ public class CustomEggListener implements Listener {
                         double range = 16;
                         LivingEntity closestEnemy = null;
                         double closestDistance = Double.MAX_VALUE;
-                        for (Entity nearby : mob.getNearbyEntities(
-                            range,
-                            range,
-                            range
-                        )) {
+                        Iterable<? extends Entity> candidates =
+                            mob instanceof Creaking
+                                ? world.getLivingEntities()
+                                : mob.getNearbyEntities(range, range, range);
+                        for (Entity nearby : candidates) {
                             if (
                                 !(nearby instanceof LivingEntity target) ||
                                 target.isDead() ||
@@ -614,10 +615,20 @@ public class CustomEggListener implements Listener {
 
                         LivingEntity currentTarget = mob.getTarget();
                         if (closestEnemy != null) {
-                            if (
+                            if (mob instanceof Creaking creaking &&
+                                closestEnemy instanceof Player player) {
+                                if (
+                                    !creaking.isActive() ||
+                                    !player.equals(currentTarget)
+                                ) creaking.activate(player);
+                            } else if (
                                 currentTarget == null ||
                                 !currentTarget.equals(closestEnemy)
                             ) mob.setTarget(closestEnemy);
+                        } else if (mob instanceof Creaking creaking) {
+                            if (creaking.isActive() || currentTarget != null) {
+                                creaking.deactivate();
+                            }
                         } else if (currentTarget != null) {
                             Team currentTargetTeam = SnapshotPvpPlugin.getTeamG(
                                 currentTarget

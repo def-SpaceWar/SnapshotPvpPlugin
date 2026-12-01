@@ -1,6 +1,7 @@
 package com.defspacemine.snapshotpvp.lobby;
 
 import com.defspacemine.snapshotpvp.lobby.LobbyType.LobbyInstance;
+import com.defspacemine.snapshotpvp.lobby.ContainmentLobbyType;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -31,6 +32,7 @@ public class LobbyManager {
         activeLobbies = new ArrayList<>();
 
         registeredLobbies.add(new ManaKitLobbyType());
+        registeredLobbies.add(new ContainmentLobbyType());
 
         lobbyTask = new BukkitRunnable() {
             @Override
