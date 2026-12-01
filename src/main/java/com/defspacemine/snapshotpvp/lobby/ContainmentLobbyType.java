@@ -316,7 +316,6 @@ public final class ContainmentLobbyType extends LobbyType {
             if (spreadTicksRemaining > 0) {
                 spreadTicksRemaining--;
                 if (spreadTicksRemaining == 0) {
-                    map.closeMeetingRoom(mapWorld);
                     assignRolesToParticipants();
                 }
             }
@@ -822,12 +821,22 @@ public final class ContainmentLobbyType extends LobbyType {
             map.openMeetingRoom(mapWorld);
             setNameTagsVisible(true);
             Location meetingSpawn = map.meetingRoomSpawn(mapWorld);
+            boolean allPlayersTeleported = true;
             for (Player player : alivePlayers()) {
                 meetingReturnLocations.put(
                     player.getUniqueId(),
                     player.getLocation().clone()
                 );
-                player.teleport(meetingSpawn);
+                if (!player.teleport(meetingSpawn)) {
+                    allPlayersTeleported = false;
+                }
+            }
+            if (allPlayersTeleported) {
+                map.closeMeetingRoom(mapWorld);
+            } else {
+                plugin.getLogger().warning(
+                    "Could not teleport every Containment player into the meeting room; leaving its door open."
+                );
             }
             broadcast(
                 Component.text(
@@ -862,7 +871,6 @@ public final class ContainmentLobbyType extends LobbyType {
         private void resolveMeeting() {
             meeting = false;
             meetingTicksRemaining = 0;
-            map.closeMeetingRoom(mapWorld);
             setNameTagsVisible(false);
             for (Player player : getPlayers()) {
                 removeActionItems(player, "vote");
@@ -932,6 +940,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 }
             }
             meetingReturnLocations.clear();
+            map.openMeetingRoom(mapWorld);
             checkWinConditions();
         }
 
@@ -2263,7 +2272,7 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             for (Body body : bodies.values()) body.entity.remove();
             bodies.clear();
-            map.closeMeetingRoom(mapWorld);
+            map.openMeetingRoom(mapWorld);
             if (shouldRemoveMap) clearCopiedMap();
             for (UUID id : new HashSet<>(participants)) {
                 Player player = Bukkit.getPlayer(id);
