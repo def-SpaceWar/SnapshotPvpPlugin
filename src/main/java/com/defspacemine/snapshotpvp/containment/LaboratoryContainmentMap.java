@@ -125,7 +125,7 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
             new ContainmentKit(
                 "player",
                 "Player",
-                "lenny face here",
+                "( ͡° ͜ʖ ͡°)",
                 KIT_SOURCE_WORLD,
                 -4,
                 101,
