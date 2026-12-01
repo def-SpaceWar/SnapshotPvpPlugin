@@ -1301,7 +1301,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     forceSterilization
                         ? "Choose a player to sterilize"
                         : "Containment Vote",
-                    NamedTextColor.GOLD
+                    NamedTextColor.BLACK
                 )
             );
             List<Player> candidates = alivePlayers();
@@ -2112,7 +2112,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 this,
                 MenuKind.DISGUISE,
                 54,
-                Component.text("Copy a Player's Appearance", NamedTextColor.GOLD)
+                Component.text("Copy a Player's Appearance", NamedTextColor.BLACK)
             );
             List<Player> candidates = alivePlayers();
             menu.targets = candidates.stream().map(Player::getUniqueId).toList();
