@@ -6,6 +6,7 @@ import com.defspacemine.snapshotpvp.containment.ContainmentKit;
 import com.defspacemine.snapshotpvp.containment.ContainmentMap;
 import com.defspacemine.snapshotpvp.containment.ContainmentRole;
 import com.defspacemine.snapshotpvp.containment.LaboratoryContainmentMap;
+import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import java.util.ArrayList;
@@ -50,6 +51,7 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityExhaustionEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
@@ -67,6 +69,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.inventory.Inventory;
@@ -105,6 +108,22 @@ public final class ContainmentLobbyType extends LobbyType {
         "snapshotpvp",
         "containment_body"
     );
+    private static final NamespacedKey GHOST_STATE = new NamespacedKey(
+        "snapshotpvp",
+        "containment_ghost"
+    );
+    private static final NamespacedKey GHOST_GAME_MODE = new NamespacedKey(
+        "snapshotpvp",
+        "containment_ghost_game_mode"
+    );
+    private static final NamespacedKey GHOST_INVISIBLE = new NamespacedKey(
+        "snapshotpvp",
+        "containment_ghost_invisible"
+    );
+    private static final NamespacedKey GHOST_INVULNERABLE = new NamespacedKey(
+        "snapshotpvp",
+        "containment_ghost_invulnerable"
+    );
 
     public static boolean isContainmentWorldName(String worldName) {
         return worldName.startsWith(PREFIX);
@@ -112,6 +131,98 @@ public final class ContainmentLobbyType extends LobbyType {
 
     public static ContainmentLobbyInstance getLobbyForPlayer(Player player) {
         return PLAYER_LOBBIES.get(player.getUniqueId());
+    }
+
+    public static void restoreGhostStateOnJoin(Player player) {
+        UUID playerId = player.getUniqueId();
+        ContainmentLobbyInstance lobby = WORLD_LOBBIES.get(
+            player.getWorld().getName()
+        );
+        if (lobby != null) {
+            boolean returningEliminatedPlayer = lobby.started &&
+                lobby.participants.contains(playerId) &&
+                (lobby.deadPlayers.contains(playerId) ||
+                    lobby.sterilizedPlayers.contains(playerId));
+            boolean hasGhostState = player
+                .getPersistentDataContainer()
+                .has(GHOST_STATE, PersistentDataType.BYTE);
+            if (returningEliminatedPlayer || hasGhostState) {
+                if (lobby.originalProfiles.containsKey(playerId)) {
+                    lobby.restorePlayer(player);
+                } else if (hasGhostState) {
+                    restorePersistedGhostState(player);
+                }
+            }
+            if (returningEliminatedPlayer) {
+                lobby.waitingForNextRound.add(playerId);
+                player.teleport(lobby.world.getSpawnLocation());
+            }
+            return;
+        }
+        if (
+            player
+                .getPersistentDataContainer()
+                .has(GHOST_STATE, PersistentDataType.BYTE)
+        ) restorePersistedGhostState(player);
+    }
+
+    private static void restorePersistedGhostState(Player player) {
+        var data = player.getPersistentDataContainer();
+        String gameModeName = data.get(
+            GHOST_GAME_MODE,
+            PersistentDataType.STRING
+        );
+        if (gameModeName == null) {
+            SnapshotPvpPlugin.instance
+                .getLogger()
+                .warning(
+                    "Containment ghost state for " +
+                        player.getName() +
+                        " is missing its original game mode."
+                );
+            player.setGameMode(GameMode.ADVENTURE);
+        } else {
+            try {
+                player.setGameMode(GameMode.valueOf(gameModeName));
+            } catch (IllegalArgumentException exception) {
+                SnapshotPvpPlugin.instance
+                    .getLogger()
+                    .warning(
+                        "Ignoring invalid saved Containment game mode for " +
+                            player.getName() +
+                            ": " +
+                            gameModeName
+                    );
+                player.setGameMode(GameMode.ADVENTURE);
+            }
+        }
+        player.setSpectatorTarget(null);
+        Byte invisible = data.get(GHOST_INVISIBLE, PersistentDataType.BYTE);
+        player.setInvisible(invisible != null && invisible != 0);
+        Byte invulnerable = data.get(
+            GHOST_INVULNERABLE,
+            PersistentDataType.BYTE
+        );
+        player.setInvulnerable(invulnerable != null && invulnerable != 0);
+        if (player.getGameMode() != GameMode.SPECTATOR) {
+            player.setFlying(false);
+        }
+        clearPersistedGhostState(player);
+        if (SnapshotPvpPlugin.instance != null) {
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                if (!viewer.equals(player)) {
+                    viewer.showPlayer(SnapshotPvpPlugin.instance, player);
+                }
+            }
+        }
+    }
+
+    private static void clearPersistedGhostState(Player player) {
+        var data = player.getPersistentDataContainer();
+        data.remove(GHOST_STATE);
+        data.remove(GHOST_GAME_MODE);
+        data.remove(GHOST_INVISIBLE);
+        data.remove(GHOST_INVULNERABLE);
     }
 
     public static boolean forceHost(Player player) {
@@ -176,6 +287,8 @@ public final class ContainmentLobbyType extends LobbyType {
         private final Set<UUID> deadPlayers = ConcurrentHashMap.newKeySet();
         private final Set<UUID> sterilizedPlayers =
             ConcurrentHashMap.newKeySet();
+        private final Set<UUID> waitingForNextRound =
+            ConcurrentHashMap.newKeySet();
         private final Map<UUID, Body> bodies = new HashMap<>();
         private final Map<UUID, Integer> bodyCountdownSeconds = new HashMap<>();
         private final Map<UUID, UUID> votes = new HashMap<>();
@@ -212,6 +325,14 @@ public final class ContainmentLobbyType extends LobbyType {
 
             WORLD_LOBBIES.put(world.getName(), this);
             WORLD_LOBBIES.put(mapWorld.getName(), this);
+            GlobalTablistManager.registerTablistHandler(
+                world.getName(),
+                this::updateTablist
+            );
+            GlobalTablistManager.registerTablistHandler(
+                mapWorld.getName(),
+                this::updateTablist
+            );
             SnapshotPvpPlugin.pluginManager.registerEvents(this, plugin);
         }
 
@@ -248,12 +369,112 @@ public final class ContainmentLobbyType extends LobbyType {
             return new ArrayList<>(lobbyPlayers.values());
         }
 
+        private void updateTablist(Player viewer) {
+            if (PLAYER_LOBBIES.get(viewer.getUniqueId()) != this) {
+                GlobalTablistManager.setDefaultTablist(viewer);
+                return;
+            }
+
+            Component header = Component.text("CONTAINMENT", NamedTextColor.GOLD)
+                .decorate(TextDecoration.BOLD)
+                .append(Component.newline())
+                .append(
+                    Component.text(
+                        started ? "In-Game" : "Lobby",
+                        started ? NamedTextColor.RED : NamedTextColor.AQUA
+                    )
+                );
+            var footer = Component.text()
+                .append(Component.text("Map: ", NamedTextColor.GRAY))
+                .append(Component.text("Laboratory", NamedTextColor.WHITE));
+
+            if (!started) {
+                Player host = hostId == null ? null : Bukkit.getPlayer(hostId);
+                footer
+                    .append(Component.text("  |  ", NamedTextColor.DARK_GRAY))
+                    .append(Component.text("Players: ", NamedTextColor.GRAY))
+                    .append(
+                        Component.text(
+                            String.valueOf(getPlayers().size()),
+                            NamedTextColor.GREEN
+                        )
+                    )
+                    .append(Component.newline())
+                    .append(Component.text("Host: ", NamedTextColor.GRAY))
+                    .append(
+                        Component.text(
+                            host == null ? "Selecting" : host.getName(),
+                            NamedTextColor.YELLOW
+                        )
+                    );
+            } else {
+                String phase;
+                if (meeting) {
+                    phase =
+                        "Meeting ends in " +
+                        ((meetingTicksRemaining + 19) / 20) +
+                        "s";
+                } else if (!rolesAssigned) {
+                    phase =
+                        "Roles assigned in " +
+                        ((spreadTicksRemaining + 19) / 20) +
+                        "s";
+                } else {
+                    int seconds = Math.max(0, roundTicksRemaining / 20);
+                    phase = String.format(
+                        "Elevator arrival: %02d:%02d",
+                        seconds / 60,
+                        seconds % 60
+                    );
+                }
+                footer
+                    .append(Component.text("  |  ", NamedTextColor.DARK_GRAY))
+                    .append(Component.text("Alive: ", NamedTextColor.GRAY))
+                    .append(
+                        Component.text(
+                            String.valueOf(alivePlayers().size()),
+                            NamedTextColor.GREEN
+                        )
+                    )
+                    .append(Component.text("  |  ", NamedTextColor.DARK_GRAY))
+                    .append(Component.text("Bodies: ", NamedTextColor.GRAY))
+                    .append(
+                        Component.text(
+                            String.valueOf(bodies.size()),
+                            NamedTextColor.RED
+                        )
+                    )
+                    .append(Component.newline())
+                    .append(Component.text("Phase: ", NamedTextColor.GRAY))
+                    .append(Component.text(phase, NamedTextColor.YELLOW));
+            }
+
+            viewer.sendPlayerListHeaderAndFooter(header, footer.build());
+        }
+
         @Override
         public void onLobbyJoin(Player player) {
+            UUID playerId = player.getUniqueId();
+            player.setFoodLevel(20);
+            player.setSaturation(20);
+            boolean returningEliminatedPlayer = started &&
+                participants.contains(playerId) &&
+                (deadPlayers.contains(playerId) ||
+                    sterilizedPlayers.contains(playerId));
             super.onLobbyJoin(player);
-            PLAYER_LOBBIES.put(player.getUniqueId(), this);
+            PLAYER_LOBBIES.put(playerId, this);
 
-            if (hostId == null) {
+            if (returningEliminatedPlayer) {
+                waitingForNextRound.add(playerId);
+                restorePlayer(player);
+                player.teleport(world.getSpawnLocation());
+                player.sendMessage(
+                    Component.text(
+                        "A Containment match is in progress. You can join the next round.",
+                        NamedTextColor.YELLOW
+                    )
+                );
+            } else if (hostId == null) {
                 hostId = player.getUniqueId();
                 giveHostItem(player);
                 giveKitSelectionItem(player);
@@ -291,6 +512,9 @@ public final class ContainmentLobbyType extends LobbyType {
             if (wasParticipant) checkWinConditions();
             kitSelections.remove(player.getUniqueId());
             randomKitSelections.remove(player.getUniqueId());
+            if (player.isOnline()) {
+                waitingForNextRound.remove(player.getUniqueId());
+            }
             if (hostId != null && hostId.equals(player.getUniqueId())) {
                 hostId = getPlayers()
                     .stream()
@@ -305,16 +529,31 @@ public final class ContainmentLobbyType extends LobbyType {
             }
         }
 
+        @EventHandler(priority = EventPriority.HIGHEST)
+        public void onQuit(PlayerQuitEvent event) {
+            Player player = event.getPlayer();
+            UUID playerId = player.getUniqueId();
+            if (
+                PLAYER_LOBBIES.get(playerId) != this ||
+                !originalProfiles.containsKey(playerId)
+            ) return;
+            if (participants.contains(playerId)) {
+                deadPlayers.add(playerId);
+                waitingForNextRound.add(playerId);
+            }
+            restorePlayer(player);
+        }
+
         @Override
         public void onTick() {
-            if (!started) return;
-            gameTick++;
-            tickBodyCountdowns();
             for (Player player : getPlayers()) {
-                if (!isMatchParticipant(player)) continue;
+                if (PLAYER_LOBBIES.get(player.getUniqueId()) != this) continue;
                 player.setFoodLevel(20);
                 player.setSaturation(20);
             }
+            if (!started) return;
+            gameTick++;
+            tickBodyCountdowns();
             tickSuspiciousTrails();
 
             if (spreadTicksRemaining > 0) {
@@ -341,12 +580,23 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onFoodLevelChange(FoodLevelChangeEvent event) {
             if (
                 event.getEntity() instanceof Player player &&
-                isMatchParticipant(player)
+                PLAYER_LOBBIES.get(player.getUniqueId()) == this
             ) {
                 event.setCancelled(true);
                 player.setFoodLevel(20);
                 player.setSaturation(20);
             }
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST)
+        public void onExhaustion(EntityExhaustionEvent event) {
+            if (
+                !(event.getEntity() instanceof Player player) ||
+                PLAYER_LOBBIES.get(player.getUniqueId()) != this
+            ) return;
+            event.setCancelled(true);
+            player.setFoodLevel(20);
+            player.setSaturation(20);
         }
 
         @EventHandler(priority = EventPriority.HIGHEST)
@@ -749,6 +999,24 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void lockPlayer(Player player) {
+            UUID id = player.getUniqueId();
+            var data = player.getPersistentDataContainer();
+            data.set(GHOST_STATE, PersistentDataType.BYTE, (byte) 1);
+            data.set(
+                GHOST_GAME_MODE,
+                PersistentDataType.STRING,
+                originalGameModes.getOrDefault(id, player.getGameMode()).name()
+            );
+            data.set(
+                GHOST_INVISIBLE,
+                PersistentDataType.BYTE,
+                (byte) (originalInvisible.getOrDefault(id, false) ? 1 : 0)
+            );
+            data.set(
+                GHOST_INVULNERABLE,
+                PersistentDataType.BYTE,
+                (byte) (originalInvulnerable.getOrDefault(id, false) ? 1 : 0)
+            );
             player.setSpectatorTarget(null);
             player.setGameMode(GameMode.SPECTATOR);
             player.setInvisible(true);
@@ -789,16 +1057,24 @@ public final class ContainmentLobbyType extends LobbyType {
                 started &&
                 participants.contains(id) &&
                 PLAYER_LOBBIES.get(id) == this &&
+                !waitingForNextRound.contains(id) &&
                 (deadPlayers.contains(id) || sterilizedPlayers.contains(id))
             );
         }
 
         private boolean isMatchParticipant(Player player) {
             return (
-                started &&
-                participants.contains(player.getUniqueId()) &&
-                PLAYER_LOBBIES.get(player.getUniqueId()) == this &&
+                isGameParticipant(player) &&
                 player.getWorld().equals(mapWorld)
+            );
+        }
+
+        private boolean isGameParticipant(Player player) {
+            UUID id = player.getUniqueId();
+            return (
+                started &&
+                participants.contains(id) &&
+                PLAYER_LOBBIES.get(id) == this
             );
         }
 
@@ -878,6 +1154,7 @@ public final class ContainmentLobbyType extends LobbyType {
             revived.setInvulnerable(
                 originalInvulnerable.getOrDefault(body.victimId(), false)
             );
+            clearPersistedGhostState(revived);
             Set<UUID> hiddenFrom = originallyHiddenFrom.getOrDefault(
                 body.victimId(),
                 Set.of()
@@ -1073,6 +1350,8 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onDestroy() {
             endGame(null, false);
             clearCopiedMap();
+            GlobalTablistManager.removeTablistHandler(world.getName());
+            GlobalTablistManager.removeTablistHandler(mapWorld.getName());
             WORLD_LOBBIES.remove(world.getName(), this);
             WORLD_LOBBIES.remove(mapWorld.getName(), this);
             for (Player player : getPlayers()) {
@@ -1645,6 +1924,7 @@ public final class ContainmentLobbyType extends LobbyType {
             participants.clear();
             deadPlayers.clear();
             sterilizedPlayers.clear();
+            waitingForNextRound.clear();
             votes.clear();
             bodies.clear();
             bodyCountdownSeconds.clear();
@@ -2075,7 +2355,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     7,
                     createActionItem(
                         Material.SUSPICIOUS_STEW,
-                        "Suspicious Stew",
+                        "Among Us Potion @ 3 AM",
                         "stew"
                     )
                 );
@@ -2185,8 +2465,9 @@ public final class ContainmentLobbyType extends LobbyType {
                 new PotionEffect(PotionEffectType.SPEED, 10 * 20, 1)
             );
             for (Player target : alivePlayers()) {
+                if (target.equals(player)) continue;
                 target.addPotionEffect(
-                    new PotionEffect(PotionEffectType.BLINDNESS, 15 * 20, 0)
+                    new PotionEffect(PotionEffectType.BLINDNESS, 10 * 20, 0)
                 );
             }
             broadcast(
@@ -2464,6 +2745,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 )) {
                     player.addPotionEffect(effect);
                 }
+                if (player.isOnline()) clearPersistedGhostState(player);
             }
             String originalListName = originalListNames.get(id);
             if (originalListName != null) {
