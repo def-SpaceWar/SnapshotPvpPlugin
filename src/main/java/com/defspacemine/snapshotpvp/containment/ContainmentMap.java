@@ -9,6 +9,8 @@ public interface ContainmentMap {
 
     void copyTo(World targetWorld);
 
+    void removeFrom(World mapWorld);
+
     Location meetingRoomSpawn(World mapWorld);
 
     void openMeetingRoom(World mapWorld);

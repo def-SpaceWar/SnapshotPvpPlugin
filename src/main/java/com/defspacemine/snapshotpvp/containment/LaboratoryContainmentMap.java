@@ -67,6 +67,11 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     }
 
     @Override
+    public void removeFrom(World mapWorld) {
+        GameMapUtil.removeMap(WORLD_MIN, WORLD_MAX, mapWorld, WORLD_MIN);
+    }
+
+    @Override
     public Location meetingRoomSpawn(World mapWorld) {
         return new Location(mapWorld, 35, 63, -4);
     }
@@ -83,7 +88,7 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
 
     private void setMeetingRoomBarrier(World mapWorld, Material material) {
         for (int y = 62; y <= 64; y++) {
-            mapWorld.getBlockAt(30, y, -11).setType(material, false);
+            mapWorld.getBlockAt(30, y, -11).setType(material, true);
         }
     }
 

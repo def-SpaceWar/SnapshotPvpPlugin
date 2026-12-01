@@ -325,6 +325,30 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
                 );
 
                 commands.registrar().register(
+                    Commands.literal("containment")
+                        .then(
+                            Commands.literal("host")
+                                .executes(ctx -> {
+                                    CommandSender sender = ctx
+                                        .getSource()
+                                        .getSender();
+                                    if (sender instanceof Player player) {
+                                        ContainmentLobbyType.forceHost(player);
+                                        return Command.SINGLE_SUCCESS;
+                                    }
+                                    sender.sendMessage(
+                                        Component.text(
+                                            "Only players can use this command.",
+                                            NamedTextColor.RED
+                                        )
+                                    );
+                                    return 0;
+                                })
+                        )
+                        .build()
+                );
+
+                commands.registrar().register(
                     Commands.literal("lobby")
                         .requires(source ->
                             source.getExecutor() instanceof Player
