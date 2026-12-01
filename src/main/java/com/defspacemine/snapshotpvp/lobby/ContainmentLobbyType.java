@@ -1035,7 +1035,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 this,
                 MenuKind.KIT_SELECTION,
                 54,
-                Component.text("Choose a Containment Kit", NamedTextColor.GOLD)
+                Component.text("Choose a Containment Kit", NamedTextColor.BLACK)
             );
             menu.kits = kits;
             for (int slot = 0; slot < kits.size() && slot < 45; slot++) {
@@ -1084,7 +1084,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 this,
                 MenuKind.SETTINGS,
                 54,
-                Component.text("Containment Host Settings", NamedTextColor.GOLD)
+                Component.text("Containment Host Settings", NamedTextColor.BLACK)
             );
             int slot = 0;
             for (ContainmentRole role : ContainmentRole.values()) {
