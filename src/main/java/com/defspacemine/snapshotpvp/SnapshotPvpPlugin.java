@@ -613,6 +613,7 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         Player player = e.getPlayer();
+        ContainmentLobbyType.restoreGhostStateOnJoin(player);
         e.joinMessage(null);
         if (ContainmentLobbyType.isContainmentWorldName(player.getWorld().getName())) {
             return;
