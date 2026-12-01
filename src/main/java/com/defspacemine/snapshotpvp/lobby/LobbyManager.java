@@ -111,6 +111,7 @@ public class LobbyManager {
 
         for (Map.Entry<UUID, Player> entry : currentPlayers.entrySet()) {
             if (trackedPlayers.putIfAbsent(entry.getKey(), entry.getValue()) == null) {
+                lobby.onLeaveLobby(entry.getValue());
                 lobby.onLobbyJoin(entry.getValue());
             }
         }
