@@ -124,6 +124,10 @@ public final class ContainmentLobbyType extends LobbyType {
         "snapshotpvp",
         "containment_ghost_invulnerable"
     );
+    private static final NamespacedKey GHOST_WALK_SPEED = new NamespacedKey(
+        "snapshotpvp",
+        "containment_ghost_walk_speed"
+    );
 
     public static boolean isContainmentWorldName(String worldName) {
         return worldName.startsWith(PREFIX);
@@ -153,17 +157,62 @@ public final class ContainmentLobbyType extends LobbyType {
                     restorePersistedGhostState(player);
                 }
             }
-            if (returningEliminatedPlayer) {
-                lobby.waitingForNextRound.add(playerId);
-                player.teleport(lobby.world.getSpawnLocation());
+            if (
+                returningEliminatedPlayer ||
+                (hasGhostState && player.getWorld().equals(lobby.mapWorld))
+            ) {
+                if (returningEliminatedPlayer) {
+                    lobby.waitingForNextRound.add(playerId);
+                }
+                if (!player.teleport(lobby.world.getSpawnLocation())) {
+                    SnapshotPvpPlugin.instance.getLogger().warning(
+                        "Could not return Containment player to the lobby on join: " +
+                            player.getName()
+                    );
+                }
             }
             return;
         }
+
         if (
             player
                 .getPersistentDataContainer()
                 .has(GHOST_STATE, PersistentDataType.BYTE)
         ) restorePersistedGhostState(player);
+
+        World lobbyWorld = getLobbyWorldForMapWorld(player.getWorld());
+        if (lobbyWorld != null) {
+            if (!player.teleport(lobbyWorld.getSpawnLocation())) {
+                SnapshotPvpPlugin.instance.getLogger().warning(
+                    "Could not return Containment player to the lobby on join: " +
+                        player.getName()
+                );
+            }
+        }
+    }
+
+    private static World getLobbyWorldForMapWorld(World playerWorld) {
+        String worldName = playerWorld.getName();
+        String mapSuffix = "_map";
+        if (
+            !worldName.startsWith(PREFIX) ||
+            !worldName.endsWith(mapSuffix)
+        ) return null;
+
+        String lobbyWorldName = worldName.substring(
+            0,
+            worldName.length() - mapSuffix.length()
+        );
+        World lobbyWorld = Bukkit.getWorld(lobbyWorldName);
+        if (lobbyWorld == null) {
+            lobbyWorld = Bukkit.createWorld(new WorldCreator(lobbyWorldName));
+        }
+        if (lobbyWorld == null) {
+            SnapshotPvpPlugin.instance.getLogger().warning(
+                "Could not load Containment lobby world " + lobbyWorldName
+            );
+        }
+        return lobbyWorld;
     }
 
     private static void restorePersistedGhostState(Player player) {
@@ -204,6 +253,8 @@ public final class ContainmentLobbyType extends LobbyType {
             PersistentDataType.BYTE
         );
         player.setInvulnerable(invulnerable != null && invulnerable != 0);
+        Float walkSpeed = data.get(GHOST_WALK_SPEED, PersistentDataType.FLOAT);
+        player.setWalkSpeed(walkSpeed == null ? 0.2f : walkSpeed);
         if (player.getGameMode() != GameMode.SPECTATOR) {
             player.setFlying(false);
         }
@@ -223,6 +274,7 @@ public final class ContainmentLobbyType extends LobbyType {
         data.remove(GHOST_GAME_MODE);
         data.remove(GHOST_INVISIBLE);
         data.remove(GHOST_INVULNERABLE);
+        data.remove(GHOST_WALK_SPEED);
     }
 
     public static boolean forceHost(Player player) {
@@ -1016,6 +1068,11 @@ public final class ContainmentLobbyType extends LobbyType {
                 GHOST_INVULNERABLE,
                 PersistentDataType.BYTE,
                 (byte) (originalInvulnerable.getOrDefault(id, false) ? 1 : 0)
+            );
+            data.set(
+                GHOST_WALK_SPEED,
+                PersistentDataType.FLOAT,
+                player.getWalkSpeed()
             );
             player.setSpectatorTarget(null);
             player.setGameMode(GameMode.SPECTATOR);
@@ -2710,6 +2767,15 @@ public final class ContainmentLobbyType extends LobbyType {
 
         private void restorePlayer(Player player) {
             UUID id = player.getUniqueId();
+            var persistentData = player.getPersistentDataContainer();
+            boolean hadGhostState = persistentData.has(
+                GHOST_STATE,
+                PersistentDataType.BYTE
+            );
+            Float ghostWalkSpeed = persistentData.get(
+                GHOST_WALK_SPEED,
+                PersistentDataType.FLOAT
+            );
             player.setSpectatorTarget(null);
             boolean hasMatchSnapshot = originalProfiles.containsKey(id);
             Team nameTeam = nameTeams.remove(id);
@@ -2745,7 +2811,6 @@ public final class ContainmentLobbyType extends LobbyType {
                 )) {
                     player.addPotionEffect(effect);
                 }
-                if (player.isOnline()) clearPersistedGhostState(player);
             }
             String originalListName = originalListNames.get(id);
             if (originalListName != null) {
@@ -2755,6 +2820,14 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             GameMode originalMode = originalGameModes.get(id);
             if (originalMode != null) player.setGameMode(originalMode);
+            if (player.isOnline()) {
+                if (ghostWalkSpeed != null) {
+                    player.setWalkSpeed(ghostWalkSpeed);
+                } else if (hadGhostState) {
+                    player.setWalkSpeed(0.2f);
+                }
+                clearPersistedGhostState(player);
+            }
             if (hasMatchSnapshot) {
                 Double health = originalHealth.get(id);
                 if (health != null) {
