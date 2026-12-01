@@ -345,6 +345,43 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
                                     return 0;
                                 })
                         )
+                        .then(
+                            Commands.literal("recover")
+                                .executes(ctx -> {
+                                    CommandSender sender = ctx
+                                        .getSource()
+                                        .getSender();
+                                    if (!(sender instanceof Player player)) {
+                                        sender.sendMessage(
+                                            Component.text(
+                                                "Only players can use this command.",
+                                                NamedTextColor.RED
+                                            )
+                                        );
+                                        return 0;
+                                    }
+                                    if (
+                                        ContainmentLobbyType.recoverGhostState(
+                                            player
+                                        )
+                                    ) {
+                                        player.sendMessage(
+                                            Component.text(
+                                                "Containment ghost state recovered.",
+                                                NamedTextColor.GREEN
+                                            )
+                                        );
+                                        return Command.SINGLE_SUCCESS;
+                                    }
+                                    player.sendMessage(
+                                        Component.text(
+                                            "No recoverable Containment ghost state found.",
+                                            NamedTextColor.YELLOW
+                                        )
+                                    );
+                                    return 0;
+                                })
+                        )
                         .build()
                 );
 

@@ -99,7 +99,9 @@ public final class ContainmentLobbyType extends LobbyType {
     private static final int ELEVATOR_TICKS = 8 * 60 * 20;
     private static final int BODY_DELAY_TICKS = 15 * 20;
     private static final int ROLE_ASSIGNMENT_DELAY_TICKS = 15 * 20;
+    private static final int POST_MEETING_ABILITY_GRACE_TICKS = 15 * 20;
     private static final int INFECTED_COOLDOWN_TICKS = 40 * 20;
+    private static final float DEFAULT_WALK_SPEED = 0.2f;
     private static final NamespacedKey MENU_ACTION = new NamespacedKey(
         "snapshotpvp",
         "containment_menu"
@@ -142,24 +144,30 @@ public final class ContainmentLobbyType extends LobbyType {
         ContainmentLobbyInstance lobby = WORLD_LOBBIES.get(
             player.getWorld().getName()
         );
+        boolean hasGhostState = player
+            .getPersistentDataContainer()
+            .has(GHOST_STATE, PersistentDataType.BYTE);
         if (lobby != null) {
             boolean returningEliminatedPlayer = lobby.started &&
                 lobby.participants.contains(playerId) &&
                 (lobby.deadPlayers.contains(playerId) ||
                     lobby.sterilizedPlayers.contains(playerId));
-            boolean hasGhostState = player
-                .getPersistentDataContainer()
-                .has(GHOST_STATE, PersistentDataType.BYTE);
+            boolean legacyGhostState =
+                (!lobby.started || !lobby.participants.contains(playerId)) &&
+                isLegacyGhostState(player);
             if (returningEliminatedPlayer || hasGhostState) {
                 if (lobby.originalProfiles.containsKey(playerId)) {
                     lobby.restorePlayer(player);
                 } else if (hasGhostState) {
                     restorePersistedGhostState(player);
                 }
+            } else if (legacyGhostState) {
+                restoreLegacyGhostState(player);
             }
             if (
                 returningEliminatedPlayer ||
-                (hasGhostState && player.getWorld().equals(lobby.mapWorld))
+                (player.getWorld().equals(lobby.mapWorld) &&
+                    (hasGhostState || legacyGhostState))
             ) {
                 if (returningEliminatedPlayer) {
                     lobby.waitingForNextRound.add(playerId);
@@ -174,11 +182,14 @@ public final class ContainmentLobbyType extends LobbyType {
             return;
         }
 
-        if (
-            player
-                .getPersistentDataContainer()
-                .has(GHOST_STATE, PersistentDataType.BYTE)
-        ) restorePersistedGhostState(player);
+        if (hasGhostState) {
+            restorePersistedGhostState(player);
+        } else if (
+            isContainmentWorldName(player.getWorld().getName()) &&
+            isLegacyGhostState(player)
+        ) {
+            restoreLegacyGhostState(player);
+        }
 
         World lobbyWorld = getLobbyWorldForMapWorld(player.getWorld());
         if (lobbyWorld != null) {
@@ -187,6 +198,47 @@ public final class ContainmentLobbyType extends LobbyType {
                     "Could not return Containment player to the lobby on join: " +
                         player.getName()
                 );
+            }
+        }
+    }
+
+    public static boolean recoverGhostState(Player player) {
+        if (!isContainmentWorldName(player.getWorld().getName())) return false;
+        UUID playerId = player.getUniqueId();
+        ContainmentLobbyInstance lobby = PLAYER_LOBBIES.get(playerId);
+        if (
+            lobby != null &&
+            lobby.started &&
+            lobby.participants.contains(playerId)
+        ) return false;
+
+        boolean hasGhostState = player
+            .getPersistentDataContainer()
+            .has(GHOST_STATE, PersistentDataType.BYTE);
+        if (!hasGhostState && !isLegacyGhostState(player)) return false;
+        restoreGhostStateOnJoin(player);
+        return true;
+    }
+
+    private static boolean isLegacyGhostState(Player player) {
+        return player.isInvisible() && player.getWalkSpeed() == 0.0f;
+    }
+
+    private static void restoreLegacyGhostState(Player player) {
+        if (player.getGameMode() == GameMode.SPECTATOR) {
+            player.setSpectatorTarget(null);
+            player.setGameMode(GameMode.ADVENTURE);
+        }
+        player.setFlying(false);
+        player.setInvisible(false);
+        player.setInvulnerable(false);
+        player.setWalkSpeed(DEFAULT_WALK_SPEED);
+        clearPersistedGhostState(player);
+        if (SnapshotPvpPlugin.instance != null) {
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                if (!viewer.equals(player)) {
+                    viewer.showPlayer(SnapshotPvpPlugin.instance, player);
+                }
             }
         }
     }
@@ -256,7 +308,9 @@ public final class ContainmentLobbyType extends LobbyType {
         );
         player.setInvulnerable(invulnerable != null && invulnerable != 0);
         Float walkSpeed = data.get(GHOST_WALK_SPEED, PersistentDataType.FLOAT);
-        player.setWalkSpeed(walkSpeed == null ? 0.2f : walkSpeed);
+        player.setWalkSpeed(
+            walkSpeed == null ? DEFAULT_WALK_SPEED : walkSpeed
+        );
         if (player.getGameMode() != GameMode.SPECTATOR) {
             player.setFlying(false);
         }
@@ -1097,8 +1151,11 @@ public final class ContainmentLobbyType extends LobbyType {
                         -1
                     ) == seconds
                 ) continue;
+                String status = seconds == 0
+                    ? "Reportable"
+                    : "Reportable in " + seconds + "s";
                 body.entity().setCustomName(
-                    body.victimName() + " - Reportable in " + seconds + "s"
+                    body.victimName() + " - " + status
                 );
                 bodyCountdownSeconds.put(body.victimId(), seconds);
             }
@@ -1372,7 +1429,24 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             meetingReturnLocations.clear();
             map.openMeetingRoom(mapWorld);
+            applyPostMeetingAbilityGrace();
             checkWinConditions();
+        }
+
+        private void applyPostMeetingAbilityGrace() {
+            int readyAt = gameTick + POST_MEETING_ABILITY_GRACE_TICKS;
+            for (Player player : alivePlayers()) {
+                ContainmentRole role = roles.get(player.getUniqueId());
+                if (
+                    role == null ||
+                    role.alignment() != ContainmentAlignment.INFECTED
+                ) continue;
+                abilityReadyAt.merge(
+                    player.getUniqueId(),
+                    readyAt,
+                    Math::max
+                );
+            }
         }
 
         private UUID uniqueHighestVote(Map<UUID, Integer> counts) {
@@ -2830,7 +2904,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 if (ghostWalkSpeed != null) {
                     player.setWalkSpeed(ghostWalkSpeed);
                 } else if (hadGhostState) {
-                    player.setWalkSpeed(0.2f);
+                    player.setWalkSpeed(DEFAULT_WALK_SPEED);
                 }
                 clearPersistedGhostState(player);
             }
