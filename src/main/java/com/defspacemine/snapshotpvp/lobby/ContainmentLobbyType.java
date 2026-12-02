@@ -166,6 +166,9 @@ public final class ContainmentLobbyType extends LobbyType {
             boolean legacyGhostState =
                 (!lobby.started || !lobby.participants.contains(playerId)) &&
                 isLegacyGhostState(player);
+            boolean staleInvulnerability =
+                (!lobby.started || !lobby.participants.contains(playerId)) &&
+                isStaleContainmentInvulnerability(player);
             if (returningEliminatedPlayer || hasGhostState) {
                 if (lobby.originalProfiles.containsKey(playerId)) {
                     lobby.restorePlayer(player);
@@ -174,11 +177,15 @@ public final class ContainmentLobbyType extends LobbyType {
                 }
             } else if (legacyGhostState) {
                 restoreLegacyGhostState(player);
+            } else if (staleInvulnerability) {
+                restoreStaleContainmentInvulnerability(player);
             }
             if (
                 returningEliminatedPlayer ||
                 (player.getWorld().equals(lobby.mapWorld) &&
-                    (hasGhostState || legacyGhostState))
+                    (hasGhostState ||
+                        legacyGhostState ||
+                        staleInvulnerability))
             ) {
                 if (returningEliminatedPlayer) {
                     lobby.waitingForNextRound.add(playerId);
@@ -200,6 +207,8 @@ public final class ContainmentLobbyType extends LobbyType {
             isLegacyGhostState(player)
         ) {
             restoreLegacyGhostState(player);
+        } else if (isStaleContainmentInvulnerability(player)) {
+            restoreStaleContainmentInvulnerability(player);
         }
 
         World lobbyWorld = getLobbyWorldForMapWorld(player.getWorld());
@@ -226,9 +235,22 @@ public final class ContainmentLobbyType extends LobbyType {
         boolean hasGhostState = player
             .getPersistentDataContainer()
             .has(GHOST_STATE, PersistentDataType.BYTE);
-        if (!hasGhostState && !isLegacyGhostState(player)) return false;
+        if (
+            !hasGhostState &&
+            !isLegacyGhostState(player) &&
+            !isStaleContainmentInvulnerability(player)
+        ) return false;
         restoreGhostStateOnJoin(player);
         return true;
+    }
+
+    private static boolean isStaleContainmentInvulnerability(Player player) {
+        return isContainmentWorldName(player.getWorld().getName()) &&
+            player.isInvulnerable();
+    }
+
+    private static void restoreStaleContainmentInvulnerability(Player player) {
+        player.setInvulnerable(false);
     }
 
     private static boolean isLegacyGhostState(Player player) {
@@ -1193,7 +1215,6 @@ public final class ContainmentLobbyType extends LobbyType {
             player.setGameMode(GameMode.SPECTATOR);
             player.setSpectatorTarget(null);
             player.setInvisible(true);
-            player.setInvulnerable(true);
             for (Player viewer : Bukkit.getOnlinePlayers()) {
                 if (!viewer.equals(player)) viewer.hidePlayer(plugin, player);
             }
@@ -1929,7 +1950,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     endGame(ContainmentAlignment.THIRD_PARTY, true);
                     return;
                 }
-                checkWinConditions();
+                checkWinConditions(true);
                 return;
             }
             votes.put(player.getUniqueId(), targetId);
@@ -2859,7 +2880,15 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void checkWinConditions() {
-            if (!started || !rolesAssigned || meeting) return;
+            checkWinConditions(false);
+        }
+
+        private void checkWinConditions(boolean allowDuringMeeting) {
+            if (
+                !started ||
+                !rolesAssigned ||
+                (meeting && !allowDuringMeeting)
+            ) return;
             int scientists = countAlive(ContainmentAlignment.SCIENTIST);
             int infected = countAlive(ContainmentAlignment.INFECTED);
             int thirdParties = countAlive(ContainmentAlignment.THIRD_PARTY);
