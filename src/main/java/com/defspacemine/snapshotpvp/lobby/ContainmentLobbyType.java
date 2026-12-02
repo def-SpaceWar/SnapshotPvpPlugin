@@ -4,6 +4,7 @@ import com.defspacemine.snapshotpvp.BlindnessVisibilityListener;
 import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 import com.defspacemine.snapshotpvp.containment.ContainmentAlignment;
 import com.defspacemine.snapshotpvp.containment.ContainmentKit;
+import com.defspacemine.snapshotpvp.containment.ContainmentKits;
 import com.defspacemine.snapshotpvp.containment.ContainmentMap;
 import com.defspacemine.snapshotpvp.containment.ContainmentRole;
 import com.defspacemine.snapshotpvp.containment.LaboratoryContainmentMap;
@@ -244,24 +245,28 @@ public final class ContainmentLobbyType extends LobbyType {
     }
 
     public static boolean recoverGhostState(Player player) {
-        if (!isContainmentWorldName(player.getWorld().getName())) return false;
-        UUID playerId = player.getUniqueId();
-        ContainmentLobbyInstance lobby = PLAYER_LOBBIES.get(playerId);
-        if (
-            lobby != null &&
-            lobby.started &&
-            lobby.participants.contains(playerId)
-        ) return false;
-
         boolean hasGhostState = player
             .getPersistentDataContainer()
             .has(GHOST_STATE, PersistentDataType.BYTE);
-        if (
-            !hasGhostState &&
-            !isLegacyGhostState(player) &&
-            !isStaleContainmentInvulnerability(player)
-        ) return false;
-        restoreGhostStateOnJoin(player);
+        if (hasGhostState) restorePersistedGhostState(player);
+        else if (isLegacyGhostState(player)) restoreLegacyGhostState(player);
+
+        if (player.getGameMode() == GameMode.SPECTATOR) {
+            player.setSpectatorTarget(null);
+            player.setGameMode(GameMode.ADVENTURE);
+        }
+        player.setFlying(false);
+        player.setInvisible(false);
+        player.setInvulnerable(false);
+        player.setWalkSpeed(DEFAULT_WALK_SPEED);
+        clearPersistedGhostState(player);
+        if (SnapshotPvpPlugin.instance != null) {
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                if (!viewer.equals(player)) {
+                    viewer.showPlayer(SnapshotPvpPlugin.instance, player);
+                }
+            }
+        }
         return true;
     }
 
@@ -354,8 +359,7 @@ public final class ContainmentLobbyType extends LobbyType {
         if (player.getGameMode() == GameMode.SPECTATOR) {
             player.setSpectatorTarget(null);
         }
-        Byte invisible = data.get(GHOST_INVISIBLE, PersistentDataType.BYTE);
-        player.setInvisible(invisible != null && invisible != 0);
+        player.setInvisible(false);
         Byte invulnerable = data.get(
             GHOST_INVULNERABLE,
             PersistentDataType.BYTE
@@ -758,6 +762,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 player.setSaturation(20);
             }
             if (!started) return;
+            map.onTick(mapWorld);
             gameTick++;
             tickDisguiseDurations();
             tickBodyCountdowns();
@@ -1219,11 +1224,6 @@ public final class ContainmentLobbyType extends LobbyType {
                 originalGameModes.getOrDefault(id, player.getGameMode()).name()
             );
             data.set(
-                GHOST_INVISIBLE,
-                PersistentDataType.BYTE,
-                (byte) (originalInvisible.getOrDefault(id, false) ? 1 : 0)
-            );
-            data.set(
                 GHOST_INVULNERABLE,
                 PersistentDataType.BYTE,
                 (byte) (originalInvulnerable.getOrDefault(id, false) ? 1 : 0)
@@ -1235,7 +1235,6 @@ public final class ContainmentLobbyType extends LobbyType {
             );
             player.setGameMode(GameMode.SPECTATOR);
             player.setSpectatorTarget(null);
-            player.setInvisible(true);
             for (Player viewer : Bukkit.getOnlinePlayers()) {
                 if (!viewer.equals(player)) viewer.hidePlayer(plugin, player);
             }
@@ -1629,7 +1628,7 @@ public final class ContainmentLobbyType extends LobbyType {
             if (started || PLAYER_LOBBIES.get(player.getUniqueId()) != this) {
                 return;
             }
-            List<ContainmentKit> kits = map.kits();
+            List<ContainmentKit> kits = ContainmentKits.all();
             if (kits.isEmpty()) {
                 player.sendMessage(
                     Component.text(
@@ -2132,7 +2131,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 );
                 return;
             }
-            List<ContainmentKit> availableKits = map.kits();
+            List<ContainmentKit> availableKits = ContainmentKits.all();
             if (availableKits.isEmpty()) {
                 host.sendMessage(
                     Component.text(
@@ -2963,6 +2962,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 }
             }
             started = false;
+            map.clearEffects();
             rolesAssigned = false;
             meeting = false;
             spreadTicksRemaining = 0;

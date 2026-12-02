@@ -4,19 +4,25 @@ import com.defspacemine.snapshotpvp.map.GameMapUtil;
 import com.sk89q.worldedit.math.BlockVector3;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Player;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 public final class LaboratoryContainmentMap implements ContainmentMap {
 
     private static final String SOURCE_WORLD = "containment_laboratory";
-    private static final String KIT_SOURCE_WORLD = "template_containment";
     private static final BlockVector3 WORLD_MIN = BlockVector3.at(-6, 45, -77);
     private static final BlockVector3 WORLD_MAX = BlockVector3.at(83, 89, 6);
+    private final Set<UUID> ventSpeedPlayers = new HashSet<>();
 
     @Override
     public String id() {
@@ -93,53 +99,69 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     }
 
     @Override
-    public List<ContainmentKit> kits() {
-        return List.of(
-            new ContainmentKit(
-                "combatant",
-                "Combatant",
-                "Well trained at the sword.",
-                KIT_SOURCE_WORLD,
-                -4,
-                101,
-                2
-            ),
-            new ContainmentKit(
-                "bruiser",
-                "Bruiser",
-                "Chop people up quickly.",
-                KIT_SOURCE_WORLD,
-                -4,
-                101,
-                1
-            ),
-            new ContainmentKit(
-                "athlete",
-                "Athlete",
-                "Tridents are fun to throw and poke with.",
-                KIT_SOURCE_WORLD,
-                -4,
-                101,
-                0
-            ),
-            new ContainmentKit(
-                "player",
-                "Player",
-                "( ͡° ͜ʖ ͡°)",
-                KIT_SOURCE_WORLD,
-                -4,
-                101,
-                -1
-            ),
-            new ContainmentKit(
-                "safety-first",
-                "Safety First",
-                "Always following safety regulations.",
-                KIT_SOURCE_WORLD,
-                -4,
-                101,
-                -2
-            )
-        );
+    public void onTick(World mapWorld) {
+        for (Player player : mapWorld.getPlayers()) {
+            boolean onVent = player
+                .getLocation()
+                .getBlock()
+                .getRelative(BlockFace.DOWN)
+                .getType() == Material.DIAMOND_BLOCK;
+            if (onVent) player.setSwimming(true);
+
+            boolean hasVentSpeed = ventSpeedPlayers.contains(
+                player.getUniqueId()
+            );
+            if (onVent || (hasVentSpeed && player.isSwimming())) {
+                PotionEffect speed = player.getPotionEffect(
+                    PotionEffectType.SPEED
+                );
+                if (
+                    speed == null ||
+                    speed.getAmplifier() != 19 ||
+                    speed.getDuration() != PotionEffect.INFINITE_DURATION
+                ) {
+                    player.addPotionEffect(
+                        new PotionEffect(
+                            PotionEffectType.SPEED,
+                            PotionEffect.INFINITE_DURATION,
+                            19,
+                            false,
+                            false,
+                            true
+                        )
+                    );
+                }
+                ventSpeedPlayers.add(player.getUniqueId());
+            } else {
+                removeVentSpeed(player);
+            }
+        }
+
+        for (UUID playerId : Set.copyOf(ventSpeedPlayers)) {
+            Player player = Bukkit.getPlayer(playerId);
+            if (player == null || !player.getWorld().equals(mapWorld)) {
+                if (player != null) removeVentSpeed(player);
+                else ventSpeedPlayers.remove(playerId);
+            }
+        }
+    }
+
+    @Override
+    public void clearEffects() {
+        for (UUID playerId : Set.copyOf(ventSpeedPlayers)) {
+            Player player = Bukkit.getPlayer(playerId);
+            if (player != null) {
+                removeVentSpeed(player);
+                player.setSwimming(false);
+            } else {
+                ventSpeedPlayers.remove(playerId);
+            }
+        }
+    }
+
+    private void removeVentSpeed(Player player) {
+        if (ventSpeedPlayers.remove(player.getUniqueId())) {
+            player.removePotionEffect(PotionEffectType.SPEED);
+        }
     }
 }

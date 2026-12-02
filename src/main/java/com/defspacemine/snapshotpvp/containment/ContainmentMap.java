@@ -1,6 +1,5 @@
 package com.defspacemine.snapshotpvp.containment;
 
-import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.World;
 
@@ -17,5 +16,7 @@ public interface ContainmentMap {
 
     void closeMeetingRoom(World mapWorld);
 
-    List<ContainmentKit> kits();
+    void onTick(World mapWorld);
+
+    void clearEffects();
 }
