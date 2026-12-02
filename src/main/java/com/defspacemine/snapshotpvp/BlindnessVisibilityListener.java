@@ -1,5 +1,6 @@
 package com.defspacemine.snapshotpvp;
 
+import com.defspacemine.snapshotpvp.lobby.ContainmentLobbyType;
 import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
 import io.papermc.paper.event.player.PlayerTrackEntityEvent;
 import java.util.HashMap;
@@ -38,21 +39,19 @@ public final class BlindnessVisibilityListener implements Listener {
         );
     }
 
+    public static boolean shouldHideEntity(Player viewer, Entity entity) {
+        return !viewer.equals(entity) &&
+            viewer.hasPotionEffect(PotionEffectType.BLINDNESS) &&
+            (!viewer.getWorld().equals(entity.getWorld()) ||
+                viewer.getLocation().distanceSquared(entity.getLocation()) >
+                    BLINDNESS_VIEW_RADIUS_SQUARED);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityTrack(PlayerTrackEntityEvent event) {
         Player viewer = event.getPlayer();
         Entity entity = event.getEntity();
-
-        if (
-            viewer.equals(entity) ||
-            !viewer.hasPotionEffect(PotionEffectType.BLINDNESS)
-        ) return;
-
-        if (
-            !viewer.getWorld().equals(entity.getWorld()) ||
-            viewer.getLocation().distanceSquared(entity.getLocation()) >
-                BLINDNESS_VIEW_RADIUS_SQUARED
-        ) event.setCancelled(true);
+        if (shouldHideEntity(viewer, entity)) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -124,7 +123,7 @@ public final class BlindnessVisibilityListener implements Listener {
             ) {
                 if (hidden.add(entityId)) viewer.hideEntity(plugin, entity);
             } else if (hidden.remove(entityId)) {
-                viewer.showEntity(plugin, entity);
+                showEntityUnlessHiddenByLobby(viewer, entity);
             }
         }
 
@@ -139,7 +138,7 @@ public final class BlindnessVisibilityListener implements Listener {
             if (entity == null || !entity.isValid()) {
                 iterator.remove();
             } else if (!viewer.getWorld().equals(entity.getWorld())) {
-                viewer.showEntity(plugin, entity);
+                showEntityUnlessHiddenByLobby(viewer, entity);
                 iterator.remove();
             }
         }
@@ -152,8 +151,20 @@ public final class BlindnessVisibilityListener implements Listener {
         for (UUID entityId : hidden) {
             Entity entity = Bukkit.getEntity(entityId);
             if (entity != null && entity.isValid()) {
-                viewer.showEntity(plugin, entity);
+                showEntityUnlessHiddenByLobby(viewer, entity);
             }
+        }
+    }
+
+    private void showEntityUnlessHiddenByLobby(Player viewer, Entity entity) {
+        if (
+            shouldHideEntity(viewer, entity) ||
+            (entity instanceof Player target &&
+                ContainmentLobbyType.shouldHideFromLobby(viewer, target))
+        ) {
+            viewer.hideEntity(plugin, entity);
+        } else {
+            viewer.showEntity(plugin, entity);
         }
     }
 }

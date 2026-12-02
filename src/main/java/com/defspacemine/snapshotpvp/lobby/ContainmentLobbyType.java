@@ -1,5 +1,6 @@
 package com.defspacemine.snapshotpvp.lobby;
 
+import com.defspacemine.snapshotpvp.BlindnessVisibilityListener;
 import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 import com.defspacemine.snapshotpvp.containment.ContainmentAlignment;
 import com.defspacemine.snapshotpvp.containment.ContainmentKit;
@@ -7,6 +8,7 @@ import com.defspacemine.snapshotpvp.containment.ContainmentMap;
 import com.defspacemine.snapshotpvp.containment.ContainmentRole;
 import com.defspacemine.snapshotpvp.containment.LaboratoryContainmentMap;
 import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import java.util.ArrayList;
@@ -138,6 +140,14 @@ public final class ContainmentLobbyType extends LobbyType {
 
     public static ContainmentLobbyInstance getLobbyForPlayer(Player player) {
         return PLAYER_LOBBIES.get(player.getUniqueId());
+    }
+
+    public static boolean shouldHideFromLobby(Player viewer, Player target) {
+        ContainmentLobbyInstance viewerLobby = PLAYER_LOBBIES.get(
+            viewer.getUniqueId()
+        );
+        return viewerLobby != null &&
+            PLAYER_LOBBIES.get(target.getUniqueId()) != viewerLobby;
     }
 
     public static void restoreGhostStateOnJoin(Player player) {
@@ -479,6 +489,46 @@ public final class ContainmentLobbyType extends LobbyType {
             return new ArrayList<>(lobbyPlayers.values());
         }
 
+        private void updateLobbyTabVisibility() {
+            List<Player> lobbyPlayers = getPlayers()
+                .stream()
+                .filter(player ->
+                    PLAYER_LOBBIES.get(player.getUniqueId()) == this
+                )
+                .toList();
+            for (Player viewer : lobbyPlayers) {
+                for (Player other : Bukkit.getOnlinePlayers()) {
+                    if (
+                        !lobbyPlayers.contains(other) ||
+                        BlindnessVisibilityListener.shouldHideEntity(
+                            viewer,
+                            other
+                        )
+                    ) {
+                        viewer.hidePlayer(plugin, other);
+                    } else {
+                        viewer.showPlayer(plugin, other);
+                    }
+                }
+            }
+        }
+
+        private void restoreLobbyPlayerVisibility(Player viewer) {
+            for (Player other : Bukkit.getOnlinePlayers()) {
+                if (
+                    other == viewer ||
+                    BlindnessVisibilityListener.shouldHideEntity(
+                        viewer,
+                        other
+                    )
+                ) {
+                    if (other != viewer) viewer.hidePlayer(plugin, other);
+                } else {
+                    viewer.showPlayer(plugin, other);
+                }
+            }
+        }
+
         private void updateTablist(Player viewer) {
             if (PLAYER_LOBBIES.get(viewer.getUniqueId()) != this) {
                 GlobalTablistManager.setDefaultTablist(viewer);
@@ -607,6 +657,7 @@ public final class ContainmentLobbyType extends LobbyType {
             }
 
             if (started && elevatorBar != null) elevatorBar.addPlayer(player);
+            updateLobbyTabVisibility();
         }
 
         @Override
@@ -619,6 +670,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 deadPlayers.add(player.getUniqueId());
             }
             restorePlayer(player);
+            restoreLobbyPlayerVisibility(player);
             if (wasParticipant) checkWinConditions();
             kitSelections.remove(player.getUniqueId());
             randomKitSelections.remove(player.getUniqueId());
@@ -637,6 +689,7 @@ public final class ContainmentLobbyType extends LobbyType {
             for (String tag : player.getScoreboardTags()) {
                 player.removeScoreboardTag(tag);
             }
+            updateLobbyTabVisibility();
         }
 
         @EventHandler(priority = EventPriority.HIGHEST)
@@ -714,6 +767,14 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onInteract(PlayerInteractEvent event) {
             Player player = event.getPlayer();
             if (PLAYER_LOBBIES.get(player.getUniqueId()) != this) return;
+            if (
+                isMatchParticipant(player) &&
+                event.getClickedBlock() != null &&
+                (event.getClickedBlock().getType().name().endsWith("_SHELF") ||
+                    event.getClickedBlock().getType() == Material.DECORATED_POT)
+            ) {
+                event.setCancelled(true);
+            }
             if (event.getHand() == EquipmentSlot.OFF_HAND) return;
             ItemStack item = event.getItem();
             if (item != null && item.hasItemMeta()) {
@@ -1490,7 +1551,9 @@ public final class ContainmentLobbyType extends LobbyType {
             WORLD_LOBBIES.remove(mapWorld.getName(), this);
             for (Player player : getPlayers()) {
                 PLAYER_LOBBIES.remove(player.getUniqueId(), this);
+                restoreLobbyPlayerVisibility(player);
             }
+            updateLobbyTabVisibility();
             org.bukkit.event.HandlerList.unregisterAll(this);
         }
 
@@ -2476,22 +2539,28 @@ public final class ContainmentLobbyType extends LobbyType {
 
         private void giveRoleAbilityItem(Player player) {
             ContainmentRole role = roles.get(player.getUniqueId());
-            if (role == ContainmentRole.DOPPELGANGER) {
-                player.getInventory().setItem(
-                    7,
-                    createActionItem(
-                        Material.ENDER_EYE,
-                        "Copy Appearance",
-                        "doppel"
-                    )
+            if (role == null) return;
+            ItemStack abilityItem = switch (role) {
+                case DOPPELGANGER -> createActionItem(
+                    Material.ENDER_EYE,
+                    "Copy Appearance",
+                    "doppel"
                 );
-            } else if (role == ContainmentRole.SUSPICIOUS_STEW) {
-                player.getInventory().setItem(
-                    7,
-                    createActionItem(
-                        Material.SUSPICIOUS_STEW,
-                        "Among Us Potion @ 3 AM",
-                        "stew"
+                case SUSPICIOUS_STEW -> createActionItem(
+                    Material.SUSPICIOUS_STEW,
+                    "Among Us Potion @ 3 AM",
+                    "stew"
+                );
+                default -> null;
+            };
+            if (
+                abilityItem != null &&
+                !player.getInventory().addItem(abilityItem).isEmpty()
+            ) {
+                player.sendMessage(
+                    Component.text(
+                        "Your inventory is full; make room to receive your ability item.",
+                        NamedTextColor.RED
                     )
                 );
             }
@@ -2539,6 +2608,11 @@ public final class ContainmentLobbyType extends LobbyType {
                 meta.displayName(
                     Component.text(candidate.getName(), NamedTextColor.WHITE)
                 );
+                if (
+                    meta instanceof org.bukkit.inventory.meta.SkullMeta skullMeta
+                ) {
+                    skullMeta.setOwnerProfile(candidate.getPlayerProfile());
+                }
                 head.setItemMeta(meta);
                 menu.inventory.setItem(slot++, head);
             }
@@ -2563,8 +2637,15 @@ public final class ContainmentLobbyType extends LobbyType {
             PlayerProfile copiedProfile = doppelganger
                 .getPlayerProfile()
                 .clone();
-            copiedProfile.setTextures(target.getPlayerProfile().getTextures());
-            doppelganger.setPlayerProfile(copiedProfile);
+            copiedProfile.removeProperty("textures");
+            for (ProfileProperty property : target
+                .getPlayerProfile()
+                .getProperties()) {
+                if (property.getName().equals("textures")) {
+                    copiedProfile.setProperty(property);
+                }
+            }
+            setPlayerProfileAndRefresh(doppelganger, copiedProfile);
             doppelganger.getInventory().setArmorContents(
                 cloneItems(target.getInventory().getArmorContents())
             );
@@ -2599,13 +2680,38 @@ public final class ContainmentLobbyType extends LobbyType {
             );
         }
 
+        private void setPlayerProfileAndRefresh(
+            Player player,
+            PlayerProfile profile
+        ) {
+            List<Player> visibleViewers = new ArrayList<>();
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                if (
+                    viewer == player ||
+                    !viewer.canSee(player) ||
+                    shouldHideFromLobby(viewer, player) ||
+                    BlindnessVisibilityListener.shouldHideEntity(
+                        viewer,
+                        player
+                    )
+                ) continue;
+                viewer.hidePlayer(plugin, player);
+                visibleViewers.add(viewer);
+            }
+            player.setPlayerProfile(profile);
+            for (Player viewer : visibleViewers) {
+                viewer.showPlayer(plugin, player);
+            }
+        }
+
         private void tickDisguiseDurations() {
             activeDisguises.entrySet().removeIf(entry -> {
                 DisguiseState disguise = entry.getValue();
                 if (disguise.expiresAtTick() > gameTick) return false;
                 Player doppelganger = Bukkit.getPlayer(entry.getKey());
                 if (doppelganger != null) {
-                    doppelganger.setPlayerProfile(
+                    setPlayerProfileAndRefresh(
+                        doppelganger,
                         disguise.originalProfile().clone()
                     );
                     doppelganger.getInventory().setArmorContents(
@@ -2905,7 +3011,10 @@ public final class ContainmentLobbyType extends LobbyType {
                 oldTeam.addEntry(player.getName());
             }
             if (hasMatchSnapshot) {
-                player.setPlayerProfile(originalProfiles.get(id).clone());
+                setPlayerProfileAndRefresh(
+                    player,
+                    originalProfiles.get(id).clone()
+                );
                 Set<UUID> hiddenFrom = originallyHiddenFrom.getOrDefault(
                     id,
                     Set.of()
