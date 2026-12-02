@@ -1142,11 +1142,16 @@ public final class ContainmentLobbyType extends LobbyType {
             if (!isMatchParticipant(victim)) {
                 return;
             }
+            boolean crawlingOneShot = map.isCrawling(victim) &&
+                event.getFinalDamage() > 0;
             if (
                 isLocked(victim) ||
                 !rolesAssigned ||
                 meeting ||
-                event.getFinalDamage() < victim.getHealth()
+                (
+                    event.getFinalDamage() < victim.getHealth() &&
+                    !crawlingOneShot
+                )
             ) {
                 if (isLocked(victim) || !rolesAssigned || meeting) {
                     event.setCancelled(true);
