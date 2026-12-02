@@ -4,7 +4,9 @@ import com.defspacemine.snapshotpvp.map.GameMapUtil;
 import com.sk89q.worldedit.math.BlockVector3;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.bukkit.Bukkit;
@@ -12,6 +14,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
+import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.potion.PotionEffect;
@@ -25,6 +28,8 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     private final Set<UUID> ventCrawlers = new HashSet<>();
     private final Set<UUID> ventSpeedPlayers = new HashSet<>();
     private final Set<UUID> stoppedOnVent = new HashSet<>();
+    private final Map<UUID, Block> crawlBarriers = new HashMap<>();
+    private final Map<UUID, Boolean> jumpingPlayers = new HashMap<>();
 
     @Override
     public String id() {
@@ -115,11 +120,27 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     }
 
     @Override
+    public void onJumpInput(Player player, boolean jumping) {
+        UUID playerId = player.getUniqueId();
+        if (!ventCrawlers.contains(playerId)) return;
+
+        if (jumping) {
+            jumpingPlayers.put(playerId, true);
+            restoreCrawlBarrier(player);
+        } else if (Boolean.TRUE.equals(jumpingPlayers.get(playerId))) {
+            if (player.isOnGround()) jumpingPlayers.remove(playerId);
+            else jumpingPlayers.put(playerId, false);
+        }
+    }
+
+    @Override
     public void stopCrawling(Player player) {
         UUID playerId = player.getUniqueId();
         if (!ventCrawlers.remove(playerId)) return;
+        jumpingPlayers.remove(playerId);
         if (isCrawlVent(player.getLocation())) stoppedOnVent.add(playerId);
         player.setSwimming(false);
+        restoreCrawlBarrier(player);
         removeVentSpeed(player);
     }
 
@@ -138,6 +159,12 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
 
             if (ventCrawlers.contains(playerId)) {
                 player.setSwimming(true);
+                updateJumpState(player);
+                if (jumpingPlayers.containsKey(playerId)) {
+                    restoreCrawlBarrier(player);
+                } else {
+                    updateCrawlBarrier(player);
+                }
                 PotionEffect speed = player.getPotionEffect(
                     PotionEffectType.SPEED
                 );
@@ -171,6 +198,8 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
                     ventCrawlers.remove(playerId);
                     ventSpeedPlayers.remove(playerId);
                     stoppedOnVent.remove(playerId);
+                    crawlBarriers.remove(playerId);
+                    jumpingPlayers.remove(playerId);
                 }
             }
         }
@@ -185,6 +214,7 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
             } else {
                 ventCrawlers.remove(playerId);
                 ventSpeedPlayers.remove(playerId);
+                jumpingPlayers.remove(playerId);
             }
         }
         stoppedOnVent.clear();
@@ -196,5 +226,45 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
         if (speed != null && speed.getAmplifier() == 19) {
             player.removePotionEffect(PotionEffectType.SPEED);
         }
+    }
+
+    private void updateCrawlBarrier(Player player) {
+        UUID playerId = player.getUniqueId();
+        Block barrier = player
+            .getLocation()
+            .getBlock()
+            .getRelative(BlockFace.UP);
+        if (!barrier.isPassable()) {
+            restoreCrawlBarrier(player);
+            return;
+        }
+
+        Block previousBarrier = crawlBarriers.get(playerId);
+        if (barrier.equals(previousBarrier)) return;
+        restoreCrawlBarrier(player);
+        player.sendBlockChange(
+            barrier.getLocation(),
+            Material.BARRIER.createBlockData()
+        );
+        crawlBarriers.put(playerId, barrier);
+    }
+
+    private void updateJumpState(Player player) {
+        UUID playerId = player.getUniqueId();
+        Boolean waitingForJump = jumpingPlayers.get(playerId);
+        if (waitingForJump == null) return;
+        if (!player.isOnGround()) {
+            jumpingPlayers.put(playerId, false);
+        } else if (!waitingForJump) {
+            jumpingPlayers.remove(playerId);
+        }
+    }
+
+    private void restoreCrawlBarrier(Player player) {
+        Block barrier = crawlBarriers.remove(player.getUniqueId());
+        if (barrier == null || !player.getWorld().equals(barrier.getWorld())) {
+            return;
+        }
+        player.sendBlockChange(barrier.getLocation(), barrier.getBlockData());
     }
 }

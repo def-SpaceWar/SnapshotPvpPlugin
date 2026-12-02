@@ -68,6 +68,7 @@ import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerInputEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -813,6 +814,17 @@ public final class ContainmentLobbyType extends LobbyType {
                 !player.getWorld().equals(mapWorld)
             ) return;
             map.stopCrawling(player);
+        }
+
+        @EventHandler
+        public void onCrawlJumpInput(PlayerInputEvent event) {
+            Player player = event.getPlayer();
+            if (
+                !started ||
+                !player.getWorld().equals(mapWorld) ||
+                !map.isCrawling(player)
+            ) return;
+            map.onJumpInput(player, event.getInput().isJump());
         }
 
         @EventHandler(priority = EventPriority.HIGHEST)

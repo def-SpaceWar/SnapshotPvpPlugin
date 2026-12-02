@@ -21,6 +21,8 @@ public interface ContainmentMap {
 
     boolean isCrawling(Player player);
 
+    void onJumpInput(Player player, boolean jumping);
+
     void stopCrawling(Player player);
 
     void onTick(World mapWorld);
