@@ -22,7 +22,9 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     private static final String SOURCE_WORLD = "containment_laboratory";
     private static final BlockVector3 WORLD_MIN = BlockVector3.at(-6, 45, -77);
     private static final BlockVector3 WORLD_MAX = BlockVector3.at(83, 89, 6);
+    private final Set<UUID> ventCrawlers = new HashSet<>();
     private final Set<UUID> ventSpeedPlayers = new HashSet<>();
+    private final Set<UUID> stoppedOnVent = new HashSet<>();
 
     @Override
     public String id() {
@@ -100,22 +102,42 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
 
     @Override
     public boolean isCrawlVent(Location location) {
-        return location
+        Material floor = location
             .getBlock()
             .getRelative(BlockFace.DOWN)
-            .getType() == Material.DIAMOND_BLOCK;
+            .getType();
+        return floor == Material.DIAMOND_BLOCK || floor == Material.SMOOTH_QUARTZ;
+    }
+
+    @Override
+    public boolean isCrawling(Player player) {
+        return ventCrawlers.contains(player.getUniqueId());
+    }
+
+    @Override
+    public void stopCrawling(Player player) {
+        UUID playerId = player.getUniqueId();
+        if (!ventCrawlers.remove(playerId)) return;
+        if (isCrawlVent(player.getLocation())) stoppedOnVent.add(playerId);
+        player.setSwimming(false);
+        removeVentSpeed(player);
     }
 
     @Override
     public void onTick(World mapWorld) {
         for (Player player : mapWorld.getPlayers()) {
+            UUID playerId = player.getUniqueId();
             boolean onVent = isCrawlVent(player.getLocation());
-            boolean hasVentSpeed = ventSpeedPlayers.contains(
-                player.getUniqueId()
-            );
-            if (onVent) player.setSwimming(true);
+            if (!onVent) {
+                stoppedOnVent.remove(playerId);
+                if (ventCrawlers.contains(playerId)) stopCrawling(player);
+            }
+            if (onVent && !stoppedOnVent.contains(playerId)) {
+                ventCrawlers.add(playerId);
+            }
 
-            if (onVent || (hasVentSpeed && player.isSwimming())) {
+            if (ventCrawlers.contains(playerId)) {
+                player.setSwimming(true);
                 PotionEffect speed = player.getPotionEffect(
                     PotionEffectType.SPEED
                 );
@@ -135,36 +157,43 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
                         )
                     );
                 }
-                ventSpeedPlayers.add(player.getUniqueId());
+                ventSpeedPlayers.add(playerId);
             } else {
                 removeVentSpeed(player);
             }
         }
 
-        for (UUID playerId : Set.copyOf(ventSpeedPlayers)) {
+        for (UUID playerId : Set.copyOf(ventCrawlers)) {
             Player player = Bukkit.getPlayer(playerId);
             if (player == null || !player.getWorld().equals(mapWorld)) {
-                if (player != null) removeVentSpeed(player);
-                else ventSpeedPlayers.remove(playerId);
+                if (player != null) stopCrawling(player);
+                else {
+                    ventCrawlers.remove(playerId);
+                    ventSpeedPlayers.remove(playerId);
+                    stoppedOnVent.remove(playerId);
+                }
             }
         }
     }
 
     @Override
     public void clearEffects() {
-        for (UUID playerId : Set.copyOf(ventSpeedPlayers)) {
+        for (UUID playerId : Set.copyOf(ventCrawlers)) {
             Player player = Bukkit.getPlayer(playerId);
             if (player != null) {
-                removeVentSpeed(player);
-                player.setSwimming(false);
+                stopCrawling(player);
             } else {
+                ventCrawlers.remove(playerId);
                 ventSpeedPlayers.remove(playerId);
             }
         }
+        stoppedOnVent.clear();
     }
 
     private void removeVentSpeed(Player player) {
-        if (ventSpeedPlayers.remove(player.getUniqueId())) {
+        if (!ventSpeedPlayers.remove(player.getUniqueId())) return;
+        PotionEffect speed = player.getPotionEffect(PotionEffectType.SPEED);
+        if (speed != null && speed.getAmplifier() == 19) {
             player.removePotionEffect(PotionEffectType.SPEED);
         }
     }

@@ -2,6 +2,7 @@ package com.defspacemine.snapshotpvp.containment;
 
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.entity.Player;
 
 public interface ContainmentMap {
     String id();
@@ -17,6 +18,10 @@ public interface ContainmentMap {
     void closeMeetingRoom(World mapWorld);
 
     boolean isCrawlVent(Location location);
+
+    boolean isCrawling(Player player);
+
+    void stopCrawling(Player player);
 
     void onTick(World mapWorld);
 
