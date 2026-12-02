@@ -13,6 +13,7 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Pose;
 import org.bukkit.entity.Player;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -106,12 +107,17 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
                 .getBlock()
                 .getRelative(BlockFace.DOWN)
                 .getType() == Material.DIAMOND_BLOCK;
-            if (onVent) player.setSwimming(true);
-
             boolean hasVentSpeed = ventSpeedPlayers.contains(
                 player.getUniqueId()
             );
-            if (onVent || (hasVentSpeed && player.isSwimming())) {
+            if (onVent) {
+                player.setSwimming(true);
+                player.setPose(Pose.SWIMMING, true);
+            } else if (hasVentSpeed) {
+                player.unsetFixedPose();
+            }
+
+            if (onVent || (hasVentSpeed && player.getPose() == Pose.SWIMMING)) {
                 PotionEffect speed = player.getPotionEffect(
                     PotionEffectType.SPEED
                 );
@@ -152,6 +158,7 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
             Player player = Bukkit.getPlayer(playerId);
             if (player != null) {
                 removeVentSpeed(player);
+                player.unsetFixedPose();
                 player.setSwimming(false);
             } else {
                 ventSpeedPlayers.remove(playerId);
