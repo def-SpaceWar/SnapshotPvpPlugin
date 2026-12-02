@@ -59,7 +59,12 @@ public final class BlindnessVisibilityListener implements Listener {
     public void onEntityTrack(PlayerTrackEntityEvent event) {
         Player viewer = event.getPlayer();
         Entity entity = event.getEntity();
-        if (shouldHideEntity(viewer, entity)) event.setCancelled(true);
+        if (shouldHideEntity(viewer, entity)) {
+            event.setCancelled(true);
+            hiddenEntities
+                .computeIfAbsent(viewer.getUniqueId(), unused -> new HashSet<>())
+                .add(entity.getUniqueId());
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

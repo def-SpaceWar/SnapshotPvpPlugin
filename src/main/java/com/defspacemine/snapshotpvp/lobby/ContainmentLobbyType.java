@@ -469,7 +469,8 @@ public final class ContainmentLobbyType extends LobbyType {
         private final List<TrailPoint> suspiciousTrail = new ArrayList<>();
         private final Map<UUID, Location> meetingReturnLocations =
             new HashMap<>();
-        private final Map<UUID, Set<UUID>> factionGlowTargets =
+        private final Set<UUID> factionGlowTargets = new HashSet<>();
+        private final Map<UUID, Boolean> originalFactionGlowStates =
             new HashMap<>();
 
         private UUID hostId;
@@ -818,74 +819,51 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void updateFactionGlows() {
-            Map<UUID, Set<UUID>> currentTargets = new HashMap<>();
             List<Player> participantsInMap = mapWorld
                 .getPlayers()
                 .stream()
                 .filter(this::isMatchParticipant)
                 .toList();
-            List<Player> targets = participantsInMap
+            boolean hasGlobalVision = participantsInMap
                 .stream()
-                .filter(this::isAliveParticipant)
-                .toList();
-            PotionEffect glowing = new PotionEffect(
-                PotionEffectType.GLOWING,
-                40,
-                0,
-                false,
-                false,
-                false
-            );
-
-            for (Player viewer : participantsInMap) {
-                if (!hasGlobalVision(viewer)) continue;
-                Set<UUID> targetIds = new HashSet<>();
-                for (Player target : targets) {
-                    if (target.equals(viewer)) continue;
-                    targetIds.add(target.getUniqueId());
-                    viewer.sendPotionEffectChange(target, glowing);
-                }
-                currentTargets.put(viewer.getUniqueId(), targetIds);
-            }
-
-            for (Map.Entry<UUID, Set<UUID>> previous : factionGlowTargets.entrySet()) {
-                Player viewer = Bukkit.getPlayer(previous.getKey());
-                if (viewer == null) continue;
-                Set<UUID> newTargets = currentTargets.getOrDefault(
-                    previous.getKey(),
-                    Set.of()
-                );
-                for (UUID targetId : previous.getValue()) {
-                    if (newTargets.contains(targetId)) continue;
-                    Entity target = Bukkit.getEntity(targetId);
-                    if (target instanceof Player targetPlayer) {
-                        viewer.sendPotionEffectChangeRemove(
-                            targetPlayer,
-                            PotionEffectType.GLOWING
-                        );
-                    }
+                .anyMatch(this::hasGlobalVision);
+            Set<UUID> currentTargets = new HashSet<>();
+            if (hasGlobalVision) {
+                for (Player target : participantsInMap) {
+                    if (!isAliveParticipant(target)) continue;
+                    UUID targetId = target.getUniqueId();
+                    currentTargets.add(targetId);
+                    originalFactionGlowStates.putIfAbsent(
+                        targetId,
+                        target.isGlowing()
+                    );
+                    target.setGlowing(true);
                 }
             }
 
-            factionGlowTargets.clear();
-            factionGlowTargets.putAll(currentTargets);
+            for (UUID previousTarget : Set.copyOf(factionGlowTargets)) {
+                if (currentTargets.contains(previousTarget)) continue;
+                Player target = Bukkit.getPlayer(previousTarget);
+                if (target != null) {
+                    target.setGlowing(
+                        originalFactionGlowStates.getOrDefault(
+                            previousTarget,
+                            false
+                        )
+                    );
+                }
+                factionGlowTargets.remove(previousTarget);
+            }
+            factionGlowTargets.addAll(currentTargets);
         }
 
         private void clearFactionGlows() {
-            for (Map.Entry<UUID, Set<UUID>> previous : factionGlowTargets.entrySet()) {
-                Player viewer = Bukkit.getPlayer(previous.getKey());
-                if (viewer == null) continue;
-                for (UUID targetId : previous.getValue()) {
-                    Entity target = Bukkit.getEntity(targetId);
-                    if (target instanceof Player targetPlayer) {
-                        viewer.sendPotionEffectChangeRemove(
-                            targetPlayer,
-                            PotionEffectType.GLOWING
-                        );
-                    }
-                }
+            for (Map.Entry<UUID, Boolean> original : originalFactionGlowStates.entrySet()) {
+                Player target = Bukkit.getPlayer(original.getKey());
+                if (target != null) target.setGlowing(original.getValue());
             }
             factionGlowTargets.clear();
+            originalFactionGlowStates.clear();
         }
 
         @EventHandler(priority = EventPriority.HIGHEST)
