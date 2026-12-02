@@ -108,6 +108,7 @@ public class CustomEggListener implements Listener {
         "defspacemine",
         "blinding_light"
     );
+    private static final String OMNISCIENT_TAG = "omniscient";
 
     private static final Map<String, CustomMob> registry = new HashMap<>();
 
@@ -573,20 +574,22 @@ public class CustomEggListener implements Listener {
             task -> {
                 for (World world : Bukkit.getWorlds()) {
                     for (Mob mob : world.getEntitiesByClass(Mob.class)) {
+                        boolean omniscient = mob instanceof Creaking ||
+                            mob.getScoreboardTags().contains(OMNISCIENT_TAG);
                         if (
                             !mob.isValid() ||
                             mob.isDead() ||
-                            mob instanceof Warden
+                            (mob instanceof Warden && !omniscient)
                         ) continue;
 
                         Team mobTeam = SnapshotPvpPlugin.getTeamE(mob);
-                        if (mobTeam == null) continue;
+                        if (mobTeam == null && !omniscient) continue;
 
                         double range = 16;
                         LivingEntity closestEnemy = null;
                         double closestDistance = Double.MAX_VALUE;
                         Iterable<? extends Entity> candidates =
-                            mob instanceof Creaking
+                            omniscient
                                 ? world.getLivingEntities()
                                 : mob.getNearbyEntities(range, range, range);
                         for (Entity nearby : candidates) {
@@ -602,7 +605,10 @@ public class CustomEggListener implements Listener {
                             // if (
                             //     targetTeam == null || targetTeam.equals(mobTeam)
                             // ) continue;
-                            if (mobTeam.equals(targetTeam)) continue;
+                            if (
+                                mobTeam != null &&
+                                mobTeam.equals(targetTeam)
+                            ) continue;
 
                             double distance = mob
                                 .getLocation()
@@ -636,7 +642,8 @@ public class CustomEggListener implements Listener {
                             if (
                                 currentTarget.isDead() ||
                                 !currentTarget.isValid() ||
-                                (currentTargetTeam != null &&
+                                (mobTeam != null &&
+                                    currentTargetTeam != null &&
                                     currentTargetTeam.equals(mobTeam))
                             ) mob.setTarget(null);
                         }
