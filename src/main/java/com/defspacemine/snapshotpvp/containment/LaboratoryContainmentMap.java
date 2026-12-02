@@ -27,7 +27,6 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     private static final BlockVector3 WORLD_MAX = BlockVector3.at(83, 89, 6);
     private final Set<UUID> ventCrawlers = new HashSet<>();
     private final Set<UUID> ventSpeedPlayers = new HashSet<>();
-    private final Set<UUID> stoppedOnVent = new HashSet<>();
     private final Map<UUID, Block> crawlBarriers = new HashMap<>();
     private final Map<UUID, Boolean> jumpingPlayers = new HashMap<>();
 
@@ -111,8 +110,7 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
             .getBlock()
             .getRelative(BlockFace.DOWN)
             .getType();
-        // return floor == Material.DIAMOND_BLOCK || floor == Material.SMOOTH_QUARTZ;
-        return floor == Material.DIAMOND_BLOCK;
+        return floor == Material.DIAMOND_BLOCK || floor == Material.SMOOTH_QUARTZ;
     }
 
     @Override
@@ -139,7 +137,6 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
         UUID playerId = player.getUniqueId();
         if (!ventCrawlers.remove(playerId)) return;
         jumpingPlayers.remove(playerId);
-        if (isCrawlVent(player.getLocation())) stoppedOnVent.add(playerId);
         player.setSwimming(false);
         restoreCrawlBarrier(player);
         removeVentSpeed(player);
@@ -151,12 +148,9 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
             UUID playerId = player.getUniqueId();
             boolean onVent = isCrawlVent(player.getLocation());
             if (!onVent) {
-                stoppedOnVent.remove(playerId);
                 if (ventCrawlers.contains(playerId)) stopCrawling(player);
             }
-            if (onVent && !stoppedOnVent.contains(playerId)) {
-                ventCrawlers.add(playerId);
-            }
+            if (onVent) ventCrawlers.add(playerId);
 
             if (ventCrawlers.contains(playerId)) {
                 player.setSwimming(true);
@@ -198,7 +192,6 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
                 else {
                     ventCrawlers.remove(playerId);
                     ventSpeedPlayers.remove(playerId);
-                    stoppedOnVent.remove(playerId);
                     crawlBarriers.remove(playerId);
                     jumpingPlayers.remove(playerId);
                 }
@@ -218,7 +211,6 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
                 jumpingPlayers.remove(playerId);
             }
         }
-        stoppedOnVent.clear();
     }
 
     private void removeVentSpeed(Player player) {

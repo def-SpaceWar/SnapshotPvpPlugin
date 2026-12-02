@@ -76,7 +76,6 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.inventory.Inventory;
@@ -803,17 +802,6 @@ public final class ContainmentLobbyType extends LobbyType {
                 !map.isCrawling(player)
             ) return;
             event.setCancelled(true);
-        }
-
-        @EventHandler(priority = EventPriority.HIGHEST)
-        public void onCrawlToggle(PlayerToggleSneakEvent event) {
-            Player player = event.getPlayer();
-            if (
-                !event.isSneaking() ||
-                !started ||
-                !player.getWorld().equals(mapWorld)
-            ) return;
-            map.stopCrawling(player);
         }
 
         @EventHandler
