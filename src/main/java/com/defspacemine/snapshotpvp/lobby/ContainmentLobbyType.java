@@ -53,6 +53,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityToggleSwimEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExhaustionEvent;
@@ -786,6 +787,18 @@ public final class ContainmentLobbyType extends LobbyType {
             }
 
             checkWinConditions();
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onSwimToggle(EntityToggleSwimEvent event) {
+            if (
+                !(event.getEntity() instanceof Player player) ||
+                event.isSwimming() ||
+                !started ||
+                !player.getWorld().equals(mapWorld) ||
+                !map.isCrawlVent(player.getLocation())
+            ) return;
+            event.setCancelled(true);
         }
 
         @EventHandler(priority = EventPriority.HIGHEST)

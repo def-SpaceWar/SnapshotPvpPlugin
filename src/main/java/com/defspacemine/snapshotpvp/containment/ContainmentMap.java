@@ -16,6 +16,8 @@ public interface ContainmentMap {
 
     void closeMeetingRoom(World mapWorld);
 
+    boolean isCrawlVent(Location location);
+
     void onTick(World mapWorld);
 
     void clearEffects();
