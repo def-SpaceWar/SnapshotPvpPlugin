@@ -110,7 +110,7 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
             .getBlock()
             .getRelative(BlockFace.DOWN)
             .getType();
-        return floor == Material.DIAMOND_BLOCK || floor == Material.SMOOTH_QUARTZ;
+        return floor == Material.DIAMOND_BLOCK;
     }
 
     @Override
