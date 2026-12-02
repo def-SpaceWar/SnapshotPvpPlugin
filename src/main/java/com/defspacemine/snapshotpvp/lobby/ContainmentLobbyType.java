@@ -31,6 +31,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.DyeColor;
+import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -89,6 +90,7 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scoreboard.Team;
 import org.bukkit.scoreboard.Team.Option;
 import org.bukkit.scoreboard.Team.OptionStatus;
+import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 public final class ContainmentLobbyType extends LobbyType {
@@ -148,6 +150,25 @@ public final class ContainmentLobbyType extends LobbyType {
         );
         return viewerLobby != null &&
             PLAYER_LOBBIES.get(target.getUniqueId()) != viewerLobby;
+    }
+
+    public static boolean usesLineOfSightVisibility(Player viewer) {
+        ContainmentLobbyInstance lobby = PLAYER_LOBBIES.get(
+            viewer.getUniqueId()
+        );
+        return lobby != null && lobby.isMatchParticipant(viewer);
+    }
+
+    public static Set<UUID> getEntitiesInLineOfSight(Player viewer) {
+        ContainmentLobbyInstance lobby = PLAYER_LOBBIES.get(
+            viewer.getUniqueId()
+        );
+        if (lobby == null || !lobby.isMatchParticipant(viewer)) return Set.of();
+        return lobby.getEntitiesInLineOfSight(viewer);
+    }
+
+    public static boolean canSeeInLineOfSight(Player viewer, Entity entity) {
+        return getEntitiesInLineOfSight(viewer).contains(entity.getUniqueId());
     }
 
     public static void restoreGhostStateOnJoin(Player player) {
@@ -3133,6 +3154,165 @@ public final class ContainmentLobbyType extends LobbyType {
                 .stream()
                 .filter(this::isAliveParticipant)
                 .toList();
+        }
+
+        private Set<UUID> getEntitiesInLineOfSight(Player viewer) {
+            Set<UUID> visibleEntities = new HashSet<>();
+            Location eye = viewer.getEyeLocation();
+            Vector lookDirection = eye.getDirection().normalize();
+            int clientViewDistance = viewer.getClientViewDistance();
+            int viewDistance = clientViewDistance > 0
+                ? Math.min(clientViewDistance, world.getViewDistance())
+                : world.getViewDistance();
+            double maxDistance = Math.max(
+                16,
+                (double) viewDistance * 16
+            );
+
+            Location thirdPersonBack = getThirdPersonCamera(
+                eye,
+                lookDirection.clone().multiply(-1)
+            );
+            Location thirdPersonFront = getThirdPersonCamera(
+                eye,
+                lookDirection
+            );
+            for (Entity entity : mapWorld.getEntities()) {
+                if (entity.equals(viewer)) continue;
+                if (
+                    isVisibleFromView(
+                        eye,
+                        lookDirection,
+                        entity,
+                        maxDistance
+                    ) ||
+                    isVisibleFromView(
+                        thirdPersonBack,
+                        lookDirection,
+                        entity,
+                        maxDistance
+                    ) ||
+                    isVisibleFromView(
+                        thirdPersonFront,
+                        lookDirection.clone().multiply(-1),
+                        entity,
+                        maxDistance
+                    )
+                ) visibleEntities.add(entity.getUniqueId());
+            }
+            return visibleEntities;
+        }
+
+        private Location getThirdPersonCamera(
+            Location eye,
+            Vector cameraOffsetDirection
+        ) {
+            RayTraceResult cameraCollision = mapWorld.rayTraceBlocks(
+                eye,
+                cameraOffsetDirection,
+                4,
+                FluidCollisionMode.NEVER,
+                true
+            );
+            Location camera = cameraCollision == null
+                ? eye.clone().add(cameraOffsetDirection.clone().multiply(4))
+                : cameraCollision
+                    .getHitPosition()
+                    .toLocation(mapWorld)
+                    .subtract(cameraOffsetDirection.clone().multiply(0.1));
+            return camera;
+        }
+
+        private boolean isVisibleFromView(
+            Location origin,
+            Vector direction,
+            Entity entity,
+            double maxDistance
+        ) {
+            Vector normalizedDirection = direction.clone().normalize();
+            Vector horizontalView = new Vector(
+                normalizedDirection.getX(),
+                0,
+                normalizedDirection.getZ()
+            );
+            double horizontalLengthSquared = horizontalView.lengthSquared();
+            if (horizontalLengthSquared > 0) horizontalView.normalize();
+            double viewPitch = Math.toDegrees(
+                Math.asin(normalizedDirection.getY())
+            );
+            var bounds = entity.getBoundingBox();
+            double centerX = (bounds.getMinX() + bounds.getMaxX()) / 2;
+            double centerY = (bounds.getMinY() + bounds.getMaxY()) / 2;
+            double centerZ = (bounds.getMinZ() + bounds.getMaxZ()) / 2;
+            Vector[] samplePoints = {
+                new Vector(centerX, centerY, centerZ),
+                new Vector(bounds.getMinX(), centerY, centerZ),
+                new Vector(bounds.getMaxX(), centerY, centerZ),
+                new Vector(centerX, bounds.getMinY(), centerZ),
+                new Vector(centerX, bounds.getMaxY(), centerZ),
+                new Vector(centerX, centerY, bounds.getMinZ()),
+                new Vector(centerX, centerY, bounds.getMaxZ()),
+            };
+            for (Vector point : samplePoints) {
+                Vector toPoint = point.clone().subtract(origin.toVector());
+                double distance = toPoint.length();
+                if (distance > maxDistance) continue;
+                if (distance <= 0.01) return true;
+                Vector targetDirection = toPoint.multiply(1 / distance);
+                Vector horizontalTarget = new Vector(
+                    targetDirection.getX(),
+                    0,
+                    targetDirection.getZ()
+                );
+                if (
+                    horizontalLengthSquared > 0 &&
+                    horizontalTarget.lengthSquared() > 0 &&
+                    horizontalView.dot(horizontalTarget.normalize()) <
+                        Math.cos(Math.toRadians(65))
+                ) continue;
+                double targetPitch = Math.toDegrees(
+                    Math.asin(targetDirection.getY())
+                );
+                if (Math.abs(targetPitch - viewPitch) > 50) continue;
+                if (
+                    isPointUnobstructed(
+                        origin,
+                        targetDirection,
+                        distance
+                    )
+                ) return true;
+            }
+            return false;
+        }
+
+        private boolean isPointUnobstructed(
+            Location origin,
+            Vector direction,
+            double distance
+        ) {
+            Location current = origin.clone();
+            double remaining = distance - 0.05;
+            for (int skipped = 0; remaining > 0 && skipped < 16; skipped++) {
+                RayTraceResult obstruction = mapWorld.rayTraceBlocks(
+                    current,
+                    direction,
+                    remaining,
+                    FluidCollisionMode.NEVER,
+                    true
+                );
+                if (obstruction == null) return true;
+                if (
+                    obstruction.getHitBlock() == null ||
+                    obstruction.getHitBlock().getType().isOccluding()
+                ) return false;
+                double travelled = current
+                    .toVector()
+                    .distance(obstruction.getHitPosition());
+                double advance = Math.max(travelled + 0.05, 0.05);
+                current.add(direction.clone().multiply(advance));
+                remaining -= advance;
+            }
+            return remaining <= 0;
         }
 
         private void broadcast(Component message) {

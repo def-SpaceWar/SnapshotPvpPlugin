@@ -40,11 +40,19 @@ public final class BlindnessVisibilityListener implements Listener {
     }
 
     public static boolean shouldHideEntity(Player viewer, Entity entity) {
-        return !viewer.equals(entity) &&
+        if (viewer.equals(entity)) return false;
+        if (
             viewer.hasPotionEffect(PotionEffectType.BLINDNESS) &&
             (!viewer.getWorld().equals(entity.getWorld()) ||
                 viewer.getLocation().distanceSquared(entity.getLocation()) >
-                    BLINDNESS_VIEW_RADIUS_SQUARED);
+                    BLINDNESS_VIEW_RADIUS_SQUARED)
+        ) return true;
+        if (
+            entity instanceof Player target &&
+            ContainmentLobbyType.shouldHideFromLobby(viewer, target)
+        ) return true;
+        return ContainmentLobbyType.usesLineOfSightVisibility(viewer) &&
+            !ContainmentLobbyType.canSeeInLineOfSight(viewer, entity);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -102,28 +110,39 @@ public final class BlindnessVisibilityListener implements Listener {
     }
 
     private void updateVisibility(Player viewer) {
-        if (!viewer.hasPotionEffect(PotionEffectType.BLINDNESS)) {
+        boolean useLineOfSight =
+            ContainmentLobbyType.usesLineOfSightVisibility(viewer);
+        if (
+            !viewer.hasPotionEffect(PotionEffectType.BLINDNESS) &&
+            !useLineOfSight
+        ) {
             showAllHiddenEntities(viewer);
             return;
         }
 
+        Set<UUID> visibleInLineOfSight = useLineOfSight
+            ? ContainmentLobbyType.getEntitiesInLineOfSight(viewer)
+            : Set.of();
         Set<UUID> hidden = hiddenEntities.computeIfAbsent(
             viewer.getUniqueId(),
             unused -> new HashSet<>()
         );
-        var viewerLocation = viewer.getLocation();
 
         for (Entity entity : viewer.getWorld().getEntities()) {
             if (entity.equals(viewer)) continue;
 
             UUID entityId = entity.getUniqueId();
             if (
-                viewerLocation.distanceSquared(entity.getLocation()) >
-                    BLINDNESS_VIEW_RADIUS_SQUARED
+                shouldHideEntity(
+                    viewer,
+                    entity,
+                    useLineOfSight,
+                    visibleInLineOfSight
+                )
             ) {
                 if (hidden.add(entityId)) viewer.hideEntity(plugin, entity);
             } else if (hidden.remove(entityId)) {
-                showEntityUnlessHiddenByLobby(viewer, entity);
+                viewer.showEntity(plugin, entity);
             }
         }
 
@@ -156,12 +175,29 @@ public final class BlindnessVisibilityListener implements Listener {
         }
     }
 
-    private void showEntityUnlessHiddenByLobby(Player viewer, Entity entity) {
+    private static boolean shouldHideEntity(
+        Player viewer,
+        Entity entity,
+        boolean useLineOfSight,
+        Set<UUID> visibleInLineOfSight
+    ) {
+        if (viewer.equals(entity)) return false;
         if (
-            shouldHideEntity(viewer, entity) ||
-            (entity instanceof Player target &&
-                ContainmentLobbyType.shouldHideFromLobby(viewer, target))
-        ) {
+            viewer.hasPotionEffect(PotionEffectType.BLINDNESS) &&
+            (!viewer.getWorld().equals(entity.getWorld()) ||
+                viewer.getLocation().distanceSquared(entity.getLocation()) >
+                    BLINDNESS_VIEW_RADIUS_SQUARED)
+        ) return true;
+        if (
+            entity instanceof Player target &&
+            ContainmentLobbyType.shouldHideFromLobby(viewer, target)
+        ) return true;
+        return useLineOfSight &&
+            !visibleInLineOfSight.contains(entity.getUniqueId());
+    }
+
+    private void showEntityUnlessHiddenByLobby(Player viewer, Entity entity) {
+        if (shouldHideEntity(viewer, entity)) {
             viewer.hideEntity(plugin, entity);
         } else {
             viewer.showEntity(plugin, entity);
