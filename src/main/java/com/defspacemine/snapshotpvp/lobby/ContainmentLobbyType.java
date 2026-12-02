@@ -425,6 +425,8 @@ public final class ContainmentLobbyType extends LobbyType {
         private final World world;
         private final World mapWorld;
         private final UUID lobbyId;
+        private final PerViewerGlowPacketSender glowPacketSender =
+            new PerViewerGlowPacketSender(plugin);
         private final ContainmentMap map = new LaboratoryContainmentMap();
         private final Set<ContainmentRole> enabledRoles = EnumSet.allOf(
             ContainmentRole.class
@@ -770,7 +772,7 @@ public final class ContainmentLobbyType extends LobbyType {
             if (!started) return;
             map.onTick(mapWorld);
             gameTick++;
-            if (gameTick % 20 == 0) updateFactionGlows();
+            if (gameTick % 5 == 0) updateFactionGlows();
             tickDisguiseDurations();
             tickBodyCountdowns();
             tickSuspiciousTrails();
@@ -819,26 +821,22 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void updateFactionGlows() {
+            List<Player> viewers = mapWorld.getPlayers();
             List<Player> participantsInMap = mapWorld
                 .getPlayers()
                 .stream()
                 .filter(this::isMatchParticipant)
                 .toList();
-            boolean hasGlobalVision = participantsInMap
-                .stream()
-                .anyMatch(this::hasGlobalVision);
             Set<UUID> currentTargets = new HashSet<>();
-            if (hasGlobalVision) {
-                for (Player target : participantsInMap) {
-                    if (!isAliveParticipant(target)) continue;
-                    UUID targetId = target.getUniqueId();
-                    currentTargets.add(targetId);
-                    originalFactionGlowStates.putIfAbsent(
-                        targetId,
-                        target.isGlowing()
-                    );
-                    target.setGlowing(true);
-                }
+            for (Player target : participantsInMap) {
+                if (!isAliveParticipant(target)) continue;
+                UUID targetId = target.getUniqueId();
+                currentTargets.add(targetId);
+                originalFactionGlowStates.putIfAbsent(
+                    targetId,
+                    target.isGlowing()
+                );
+                target.setGlowing(false);
             }
 
             for (UUID previousTarget : Set.copyOf(factionGlowTargets)) {
@@ -851,16 +849,45 @@ public final class ContainmentLobbyType extends LobbyType {
                             false
                         )
                     );
+                    for (Player viewer : viewers) {
+                        glowPacketSender.setGlowing(
+                            viewer,
+                            target,
+                            target.isGlowing()
+                        );
+                    }
                 }
                 factionGlowTargets.remove(previousTarget);
             }
             factionGlowTargets.addAll(currentTargets);
+
+            for (Player target : participantsInMap) {
+                if (!currentTargets.contains(target.getUniqueId())) continue;
+                for (Player viewer : viewers) {
+                    glowPacketSender.setGlowing(
+                        viewer,
+                        target,
+                        hasGlobalVision(viewer)
+                    );
+                }
+            }
         }
 
         private void clearFactionGlows() {
-            for (Map.Entry<UUID, Boolean> original : originalFactionGlowStates.entrySet()) {
+            List<Player> viewers = mapWorld.getPlayers();
+            for (
+                Map.Entry<UUID, Boolean> original : originalFactionGlowStates.entrySet()
+            ) {
                 Player target = Bukkit.getPlayer(original.getKey());
-                if (target != null) target.setGlowing(original.getValue());
+                if (target == null) continue;
+                target.setGlowing(original.getValue());
+                for (Player viewer : viewers) {
+                    glowPacketSender.setGlowing(
+                        viewer,
+                        target,
+                        original.getValue()
+                    );
+                }
             }
             factionGlowTargets.clear();
             originalFactionGlowStates.clear();
@@ -1331,6 +1358,7 @@ public final class ContainmentLobbyType extends LobbyType {
         private boolean hasGlobalVision(Player player) {
             ContainmentAlignment alignment = alignmentOf(player);
             return isMatchParticipant(player) &&
+                alignment != ContainmentAlignment.SCIENTIST &&
                 (isGhost(player.getUniqueId()) ||
                     alignment == ContainmentAlignment.INFECTED ||
                     alignment == ContainmentAlignment.THIRD_PARTY);
