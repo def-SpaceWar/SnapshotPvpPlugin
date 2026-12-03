@@ -3,7 +3,7 @@ package com.defspacemine.snapshotpvp.containment;
 import org.bukkit.ChatColor;
 
 public enum ContainmentAlignment {
-    SCIENTIST("Scientist", ChatColor.GREEN),
+    SCIENTIST("Lab", ChatColor.GREEN),
     INFECTED("Infected", ChatColor.RED),
     THIRD_PARTY("Third Party", ChatColor.DARK_PURPLE);
 

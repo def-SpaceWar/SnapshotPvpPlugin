@@ -12,7 +12,7 @@ public enum ContainmentRole {
         ChatColor.GREEN
     ),
     MEDICAL_SCIENTIST(
-        "Medical Scientist",
+        "Medic",
         ContainmentAlignment.SCIENTIST,
         Material.GHAST_TEAR,
         true,
@@ -52,6 +52,13 @@ public enum ContainmentRole {
         Material.SKELETON_SKULL,
         true,
         ChatColor.DARK_PURPLE
+    ),
+    PSYCOPATH(
+        "Psycopath",
+        ContainmentAlignment.THIRD_PARTY,
+        Material.WITHER_SKELETON_SKULL,
+        true,
+        ChatColor.DARK_RED
     );
 
     private final String displayName;
