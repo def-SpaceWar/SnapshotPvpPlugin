@@ -258,16 +258,11 @@ public class ManaKitLobbyType extends LobbyType {
         }
 
         public List<Player> getPlayers() {
+            if (resetAfterMatch) return List.of();
             List<Player> players = Stream.concat(
                 world.getPlayers().stream(),
                 mapWorld.getPlayers().stream()
             ).toList();
-            if (resetAfterMatch) {
-                players.forEach(p -> {
-                    onLeaveLobby(p);
-                });
-                return null;
-            }
             return Stream.concat(
                 players.stream(),
                 shadowMap.getPlayers().stream()
