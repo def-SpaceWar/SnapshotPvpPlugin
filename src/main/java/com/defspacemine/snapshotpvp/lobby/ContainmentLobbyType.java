@@ -14,6 +14,7 @@ import com.destroystokyo.paper.profile.ProfileProperty;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import io.papermc.paper.chat.ChatRenderer;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -31,6 +32,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.DyeColor;
@@ -765,7 +768,7 @@ public final class ContainmentLobbyType extends LobbyType {
             setContainmentScoreLine(
                 objective,
                 ChatColor.GOLD,
-                "Your role",
+                "Your job",
                 score--
             );
             for (String line : roleGuidance(role)) {
@@ -782,7 +785,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 "Victory",
                 score--
             );
-            for (String line : alignmentVictoryCondition(role.alignment())) {
+            for (String line : roleVictoryCondition(role)) {
                 setContainmentScoreLine(
                     objective,
                     ChatColor.WHITE,
@@ -790,13 +793,6 @@ public final class ContainmentLobbyType extends LobbyType {
                     score--
                 );
             }
-            int seconds = Math.max(0, roundTicksRemaining / 20);
-            setContainmentScoreLine(
-                objective,
-                ChatColor.YELLOW,
-                String.format("Time %02d:%02d", seconds / 60, seconds % 60),
-                score
-            );
         }
 
         private void setContainmentScoreLine(
@@ -845,17 +841,19 @@ public final class ContainmentLobbyType extends LobbyType {
             };
         }
 
-        private List<String> alignmentVictoryCondition(
-            ContainmentAlignment alignment
-        ) {
-            return switch (alignment) {
-                case SCIENTIST -> List.of(
-                    "Eliminate Infected and Third Party,",
-                    "or survive until time runs out."
+        private List<String> roleVictoryCondition(ContainmentRole role) {
+            return switch (role) {
+                case SCIENTIST, MEDICAL_SCIENTIST, GOVERNOR, HEAD_SCIENTIST ->
+                    List.of(
+                        "Eliminate Infected and Third Party,",
+                        "or survive until the elevator reaches."
+                    );
+                case DOPPELGANGER, SUSPICIOUS_STEW -> List.of(
+                    "Eliminate all Scientists."
                 );
-                case INFECTED -> List.of("Eliminate all Scientists.");
-                case THIRD_PARTY -> List.of(
-                    "Be sterilized by a meeting vote."
+                case SOCIOPATH -> List.of(
+                    "Get voted out at a meeting",
+                    "to win alone."
                 );
             };
         }
@@ -2658,14 +2656,24 @@ public final class ContainmentLobbyType extends LobbyType {
                     )
                 );
                 ContainmentRole role = roles.get(id);
-                player.sendTitle(
-                    role.chatColor() + role.displayName(),
-                    role.alignment().chatColor() +
-                        role.alignment().displayName(),
-                    10,
-                    70,
-                    20
-                );
+                LegacyComponentSerializer legacySerializer =
+                    LegacyComponentSerializer.legacySection();
+                player.showTitle(
+                    Title.title(
+                        legacySerializer.deserialize(
+                            role.chatColor() + role.displayName()
+                        ),
+                        legacySerializer.deserialize(
+                            role.alignment().chatColor() +
+                                role.alignment().displayName()
+                        ),
+                        Title.Times.times(
+                            Duration.ofMillis(500),
+                            Duration.ofMillis(3500),
+                            Duration.ofMillis(1000)
+                        )
+                    )
+);
                 giveRoleAbilityItem(player);
             }
         }
