@@ -829,7 +829,6 @@ public final class ContainmentLobbyType extends LobbyType {
                 .toList();
             Set<UUID> currentTargets = new HashSet<>();
             for (Player target : participantsInMap) {
-                if (!isAliveParticipant(target)) continue;
                 UUID targetId = target.getUniqueId();
                 currentTargets.add(targetId);
                 originalFactionGlowStates.putIfAbsent(
@@ -1661,6 +1660,7 @@ public final class ContainmentLobbyType extends LobbyType {
             if (player == null || !isAliveParticipant(player)) return;
             sterilizedPlayers.add(playerId);
             lockPlayer(player);
+            updateFactionGlows();
             broadcast(
                 Component.text(
                     player.getName() + " has been sterilized.",
