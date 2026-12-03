@@ -62,6 +62,7 @@ import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.inventory.ClickType;
@@ -107,6 +108,7 @@ public final class ContainmentLobbyType extends LobbyType {
     private static final int ROLE_ASSIGNMENT_DELAY_TICKS = 15 * 20;
     private static final int POST_MEETING_ABILITY_GRACE_TICKS = 15 * 20;
     private static final int DOPPELGANGER_ABILITY_DURATION_TICKS = 20 * 20;
+    private static final int SUSPICIOUS_STEW_ABILITY_DURATION_TICKS = 10 * 20;
     private static final int INFECTED_COOLDOWN_TICKS = 40 * 20;
     private static final float DEFAULT_WALK_SPEED = 0.2f;
     private static final NamespacedKey MENU_ACTION = new NamespacedKey(
@@ -466,6 +468,10 @@ public final class ContainmentLobbyType extends LobbyType {
         private final Set<UUID> randomKitSelections = new HashSet<>();
         private final Map<UUID, Integer> abilityReadyAt = new HashMap<>();
         private final Map<UUID, DisguiseState> activeDisguises = new HashMap<>();
+        private final Map<UUID, SuspiciousStewState> activeSuspiciousStews =
+            new HashMap<>();
+        private final Map<UUID, AbilityBossBarState> activeAbilityBossBars =
+            new HashMap<>();
         private final Map<UUID, Integer> suspiciousTrailUntil = new HashMap<>();
         private final Map<UUID, Location> lastTrailLocations = new HashMap<>();
         private final List<TrailPoint> suspiciousTrail = new ArrayList<>();
@@ -710,6 +716,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 );
             } else {
                 giveKitSelectionItem(player);
+                giveSettingsViewItem(player);
             }
 
             if (started && elevatorBar != null) elevatorBar.addPlayer(player);
@@ -776,6 +783,8 @@ public final class ContainmentLobbyType extends LobbyType {
             gameTick++;
             if (gameTick % 5 == 0) updateFactionGlows();
             tickDisguiseDurations();
+            tickSuspiciousStewEffects();
+            tickAbilityBossBars();
             tickBodyCountdowns();
             tickSuspiciousTrails();
 
@@ -942,6 +951,10 @@ public final class ContainmentLobbyType extends LobbyType {
                         openSettings(player);
                         return;
                     }
+                    if (action.equals("settings_view") && !started) {
+                        openSettings(player, true);
+                        return;
+                    }
                     if (action.equals("kit_select") && !started) {
                         openKitMenu(player);
                         return;
@@ -997,6 +1010,7 @@ public final class ContainmentLobbyType extends LobbyType {
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onDrop(PlayerDropItemEvent event) {
             if (
+                isPreGameLobbyPlayer(event.getPlayer()) ||
                 isAliveParticipant(event.getPlayer())
             ) event.setCancelled(true);
         }
@@ -1041,14 +1055,18 @@ public final class ContainmentLobbyType extends LobbyType {
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onSwapHands(PlayerSwapHandItemsEvent event) {
             if (
-                meeting && isAliveParticipant(event.getPlayer())
+                isPreGameLobbyPlayer(event.getPlayer()) ||
+                (meeting && isAliveParticipant(event.getPlayer()))
             ) event.setCancelled(true);
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onPickup(EntityPickupItemEvent event) {
             if (event.getEntity() instanceof Player player) {
-                if (isAliveParticipant(player)) {
+                if (
+                    isPreGameLobbyPlayer(player) ||
+                    isAliveParticipant(player)
+                ) {
                     event.setCancelled(true);
                 }
             }
@@ -1057,6 +1075,10 @@ public final class ContainmentLobbyType extends LobbyType {
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onInventoryClick(InventoryClickEvent event) {
             if (!(event.getWhoClicked() instanceof Player player)) {
+                return;
+            }
+            if (isPreGameLobbyPlayer(player)) {
+                event.setCancelled(true);
                 return;
             }
             if (
@@ -1083,6 +1105,14 @@ public final class ContainmentLobbyType extends LobbyType {
             if (
                 !(event.getView().getTopInventory().getHolder() instanceof
                     ContainmentMenu)
+            ) event.setCancelled(true);
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST)
+        public void onInventoryDrag(InventoryDragEvent event) {
+            if (
+                event.getWhoClicked() instanceof Player player &&
+                isPreGameLobbyPlayer(player)
             ) event.setCancelled(true);
         }
 
@@ -1371,6 +1401,11 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             return !rolesAssigned ||
                 alignmentOf(viewer) == ContainmentAlignment.SCIENTIST;
+        }
+
+        private boolean isPreGameLobbyPlayer(Player player) {
+            return !started &&
+                PLAYER_LOBBIES.get(player.getUniqueId()) == this;
         }
 
         private boolean isMatchParticipant(Player player) {
@@ -1714,6 +1749,17 @@ public final class ContainmentLobbyType extends LobbyType {
             player.getInventory().setItem(8, item);
         }
 
+        private void giveSettingsViewItem(Player player) {
+            player.getInventory().setItem(
+                8,
+                createActionItem(
+                    Material.COMPARATOR,
+                    "Containment Settings (View)",
+                    "settings_view"
+                )
+            );
+        }
+
         private void giveKitSelectionItem(Player player) {
             player.getInventory().setItem(
                 7,
@@ -1789,13 +1835,27 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void openSettings(Player player) {
-            if (!isHost(player)) return;
+            openSettings(player, false);
+        }
+
+        private void openSettings(Player player, boolean readOnly) {
+            if (
+                started ||
+                PLAYER_LOBBIES.get(player.getUniqueId()) != this ||
+                (!readOnly && !isHost(player))
+            ) return;
             ContainmentMenu menu = new ContainmentMenu(
                 this,
                 MenuKind.SETTINGS,
                 54,
-                Component.text("Containment Host Settings", NamedTextColor.BLACK)
+                Component.text(
+                    readOnly
+                        ? "Containment Lobby Settings (View Only)"
+                        : "Containment Host Settings",
+                    NamedTextColor.BLACK
+                )
             );
+            menu.readOnly = readOnly;
             int slot = 0;
             for (ContainmentRole role : ContainmentRole.values()) {
                 ItemStack item = new ItemStack(role.icon());
@@ -1812,8 +1872,12 @@ public final class ContainmentLobbyType extends LobbyType {
                             role == ContainmentRole.SCIENTIST
                                 ? "Always available"
                                 : enabled
-                                    ? "Enabled - click to disable"
-                                    : "Disabled - click to enable",
+                                    ? readOnly
+                                        ? "Enabled"
+                                        : "Enabled - click to disable"
+                                    : readOnly
+                                        ? "Disabled"
+                                        : "Disabled - click to enable",
                             enabled ? NamedTextColor.GREEN : NamedTextColor.RED
                         ),
                         Component.text(
@@ -1831,7 +1895,9 @@ public final class ContainmentLobbyType extends LobbyType {
                 20,
                 Material.RED_DYE,
                 "Fewer Infected",
-                "Current: " + requestedCount(ContainmentAlignment.INFECTED)
+                "Current: " +
+                    requestedCount(ContainmentAlignment.INFECTED) +
+                    (readOnly ? "" : " - click to decrease")
             );
             setMenuItem(
                 menu.inventory,
@@ -1845,14 +1911,18 @@ public final class ContainmentLobbyType extends LobbyType {
                 24,
                 Material.GLOWSTONE_DUST,
                 "More Infected",
-                "Current: " + requestedCount(ContainmentAlignment.INFECTED)
+                "Current: " +
+                    requestedCount(ContainmentAlignment.INFECTED) +
+                    (readOnly ? "" : " - click to increase")
             );
             setMenuItem(
                 menu.inventory,
                 29,
                 Material.PURPLE_DYE,
                 "Fewer Third Parties",
-                "Current: " + requestedCount(ContainmentAlignment.THIRD_PARTY)
+                "Current: " +
+                    requestedCount(ContainmentAlignment.THIRD_PARTY) +
+                    (readOnly ? "" : " - click to decrease")
             );
             setMenuItem(
                 menu.inventory,
@@ -1868,28 +1938,34 @@ public final class ContainmentLobbyType extends LobbyType {
                 Material.GLOWSTONE_DUST,
                 "More Third Parties",
                 "Current: " +
-                    requestedCount(ContainmentAlignment.THIRD_PARTY)
+                    requestedCount(ContainmentAlignment.THIRD_PARTY) +
+                    (readOnly ? "" : " - click to increase")
             );
             setMenuItem(
                 menu.inventory,
                 40,
                 Material.CLOCK,
                 "Vote duration",
-                voteDurationSeconds + " seconds - click to cycle"
+                voteDurationSeconds +
+                    " seconds" +
+                    (readOnly ? "" : " - click to cycle")
             );
             setMenuItem(
                 menu.inventory,
                 41,
                 Material.OAK_SIGN,
                 "Vote visibility",
-                revealVotes ? "Shown after voting" : "Hidden by default"
+                (revealVotes ? "Shown after voting" : "Hidden by default") +
+                    (readOnly ? "" : " - click to toggle")
             );
             setMenuItem(
                 menu.inventory,
                 49,
                 Material.LIME_CONCRETE,
                 "Start Containment",
-                getPlayers().size() + " players in this lobby"
+                readOnly
+                    ? getPlayers().size() + " players in this lobby"
+                    : getPlayers().size() + " players in this lobby - host only"
             );
             player.openInventory(menu.inventory);
         }
@@ -1990,7 +2066,12 @@ public final class ContainmentLobbyType extends LobbyType {
             }
 
             if (menu.kind == MenuKind.SETTINGS) {
-                if (!isHost(player) || started) return;
+                if (
+                    menu.readOnly ||
+                    !isHost(player) ||
+                    started ||
+                    PLAYER_LOBBIES.get(player.getUniqueId()) != this
+                ) return;
                 handleSettingsClick(player, event.getRawSlot());
                 return;
             }
@@ -2079,6 +2160,16 @@ public final class ContainmentLobbyType extends LobbyType {
             player.sendMessage(
                 Component.text("Your vote has been recorded.", NamedTextColor.GREEN)
             );
+        }
+
+        @EventHandler
+        public void onSettingsMenuDrag(InventoryDragEvent event) {
+            Inventory top = event.getView().getTopInventory();
+            if (
+                top.getHolder() instanceof ContainmentMenu menu &&
+                menu.lobby == this &&
+                menu.kind == MenuKind.SETTINGS
+            ) event.setCancelled(true);
         }
 
         private void handleSettingsClick(Player player, int slot) {
@@ -2174,6 +2265,7 @@ public final class ContainmentLobbyType extends LobbyType {
             Player previousHost = hostId == null ? null : Bukkit.getPlayer(hostId);
             if (previousHost != null) {
                 removeActionItems(previousHost, "settings");
+                giveSettingsViewItem(previousHost);
                 previousHost.sendMessage(
                     Component.text(
                         player.getName() + " is now the Containment host.",
@@ -2572,6 +2664,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     } else if (isLeatherArmor(piece.getType())) {
                         LeatherArmorMeta meta = (LeatherArmorMeta) piece.getItemMeta();
                         meta.setColor(dye.getColor());
+                        meta.setUnbreakable(true);
                         piece.setItemMeta(meta);
                     }
                 }
@@ -2590,6 +2683,7 @@ public final class ContainmentLobbyType extends LobbyType {
             ItemStack item = new ItemStack(material);
             LeatherArmorMeta meta = (LeatherArmorMeta) item.getItemMeta();
             meta.setColor(dye.getColor());
+            meta.setUnbreakable(true);
             item.setItemMeta(meta);
             return item;
         }
@@ -2597,9 +2691,13 @@ public final class ContainmentLobbyType extends LobbyType {
         private ItemStack[] cloneItems(ItemStack[] items) {
             ItemStack[] result = new ItemStack[items.length];
             for (int i = 0; i < items.length; i++) {
-                result[i] = items[i] == null ? null : items[i].clone();
+                result[i] = cloneItem(items[i]);
             }
             return result;
+        }
+
+        private ItemStack cloneItem(ItemStack item) {
+            return item == null ? null : item.clone();
         }
 
         private NamedTextColor colorFor(DyeColor dye) {
@@ -2773,7 +2871,11 @@ public final class ContainmentLobbyType extends LobbyType {
                 doppelganger.getUniqueId(),
                 new DisguiseState(
                     doppelganger.getPlayerProfile().clone(),
+                    cloneItems(
+                        doppelganger.getInventory().getStorageContents()
+                    ),
                     cloneItems(doppelganger.getInventory().getArmorContents()),
+                    cloneItem(doppelganger.getInventory().getItemInOffHand()),
                     gameTick + DOPPELGANGER_ABILITY_DURATION_TICKS
                 )
             );
@@ -2789,24 +2891,67 @@ public final class ContainmentLobbyType extends LobbyType {
                 }
             }
             setPlayerProfileAndRefresh(doppelganger, copiedProfile);
+            ItemStack[] copiedStorage = cloneItems(
+                target.getInventory().getStorageContents()
+            );
+            ItemStack[] originalStorage = cloneItems(
+                doppelganger.getInventory().getStorageContents()
+            );
+            for (int slot = 0; slot < copiedStorage.length; slot++) {
+                ItemStack copiedItem = copiedStorage[slot];
+                if (
+                    copiedItem != null &&
+                    copiedItem.hasItemMeta() &&
+                    copiedItem
+                        .getItemMeta()
+                        .getPersistentDataContainer()
+                        .has(MENU_ACTION, PersistentDataType.STRING)
+                ) copiedStorage[slot] = null;
+
+                ItemStack originalItem = originalStorage[slot];
+                if (
+                    originalItem != null &&
+                    originalItem.hasItemMeta() &&
+                    originalItem
+                        .getItemMeta()
+                        .getPersistentDataContainer()
+                        .has(MENU_ACTION, PersistentDataType.STRING)
+                ) copiedStorage[slot] = originalItem.clone();
+            }
+            doppelganger.getInventory().setStorageContents(copiedStorage);
             doppelganger.getInventory().setArmorContents(
                 cloneItems(target.getInventory().getArmorContents())
+            );
+            doppelganger.getInventory().setItemInOffHand(
+                cloneItem(target.getInventory().getItemInOffHand())
             );
             doppelganger.addPotionEffect(
                 new PotionEffect(
                     PotionEffectType.STRENGTH,
                     DOPPELGANGER_ABILITY_DURATION_TICKS,
-                    0
+                    1,
+                    false,
+                    false,
+                    true
                 ),
                 true
             );
             doppelganger.addPotionEffect(
                 new PotionEffect(
-                    PotionEffectType.SPEED,
+                    PotionEffectType.RESISTANCE,
                     DOPPELGANGER_ABILITY_DURATION_TICKS,
-                    0
+                    5,
+                    false,
+                    false,
+                    true
                 ),
                 true
+            );
+            startAbilityBossBar(
+                doppelganger,
+                "Doppelganger disguise",
+                DOPPELGANGER_ABILITY_DURATION_TICKS,
+                BarColor.PURPLE
             );
             abilityReadyAt.put(
                 doppelganger.getUniqueId(),
@@ -2817,7 +2962,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     doppelganger.getName() +
                         " copied " +
                         target.getName() +
-                        "'s appearance for 20 seconds.",
+                        "'s appearance and kit for 20 seconds.",
                     NamedTextColor.DARK_PURPLE
                 )
             );
@@ -2857,8 +3002,14 @@ public final class ContainmentLobbyType extends LobbyType {
                         doppelganger,
                         disguise.originalProfile().clone()
                     );
+                    doppelganger.getInventory().setStorageContents(
+                        cloneItems(disguise.originalStorage())
+                    );
                     doppelganger.getInventory().setArmorContents(
                         cloneItems(disguise.originalArmor())
+                    );
+                    doppelganger.getInventory().setItemInOffHand(
+                        cloneItem(disguise.originalOffHand())
                     );
                 }
                 return true;
@@ -2879,14 +3030,51 @@ public final class ContainmentLobbyType extends LobbyType {
                 player.getUniqueId(),
                 gameTick + INFECTED_COOLDOWN_TICKS
             );
-            suspiciousTrailUntil.put(player.getUniqueId(), gameTick + 10 * 20);
+            int expiresAtTick =
+                gameTick + SUSPICIOUS_STEW_ABILITY_DURATION_TICKS;
+            activeSuspiciousStews.put(
+                player.getUniqueId(),
+                new SuspiciousStewState(
+                    player.getPotionEffect(PotionEffectType.INVISIBILITY),
+                    cloneItems(player.getInventory().getArmorContents()),
+                    gameTick,
+                    expiresAtTick
+                )
+            );
             player.addPotionEffect(
-                new PotionEffect(PotionEffectType.SPEED, 10 * 20, 1)
+                new PotionEffect(
+                    PotionEffectType.INVISIBILITY,
+                    SUSPICIOUS_STEW_ABILITY_DURATION_TICKS,
+                    0,
+                    false,
+                    false,
+                    true
+                ),
+                true
+            );
+            randomizeArmorColors(player);
+            suspiciousTrailUntil.put(player.getUniqueId(), expiresAtTick);
+            player.addPotionEffect(
+                new PotionEffect(
+                    PotionEffectType.SPEED,
+                    SUSPICIOUS_STEW_ABILITY_DURATION_TICKS,
+                    1
+                )
+            );
+            startAbilityBossBar(
+                player,
+                "Suspicious Stew",
+                SUSPICIOUS_STEW_ABILITY_DURATION_TICKS,
+                BarColor.GREEN
             );
             for (Player target : alivePlayers()) {
                 if (target.equals(player)) continue;
                 target.addPotionEffect(
-                    new PotionEffect(PotionEffectType.BLINDNESS, 10 * 20, 0)
+                    new PotionEffect(
+                        PotionEffectType.BLINDNESS,
+                        SUSPICIOUS_STEW_ABILITY_DURATION_TICKS,
+                        0
+                    )
                 );
             }
             broadcast(
@@ -2895,6 +3083,141 @@ public final class ContainmentLobbyType extends LobbyType {
                     NamedTextColor.GREEN
                 )
             );
+        }
+
+        private void randomizeArmorColors(Player player) {
+            List<DyeColor> colors = new ArrayList<>(List.of(DyeColor.values()));
+            Collections.shuffle(colors);
+            ItemStack[] armor = player.getInventory().getArmorContents();
+            int colorIndex = 0;
+            for (ItemStack piece : armor) {
+                if (piece == null || !isLeatherArmor(piece.getType())) continue;
+                LeatherArmorMeta meta = (LeatherArmorMeta) piece.getItemMeta();
+                meta.setColor(colors.get(colorIndex++ % colors.size()).getColor());
+                piece.setItemMeta(meta);
+            }
+            player.getInventory().setArmorContents(armor);
+        }
+
+        private void tickSuspiciousStewEffects() {
+            for (Map.Entry<UUID, SuspiciousStewState> entry : new ArrayList<>(
+                activeSuspiciousStews.entrySet()
+            )) {
+                SuspiciousStewState state = entry.getValue();
+                if (state.expiresAtTick() > gameTick) continue;
+                Player player = Bukkit.getPlayer(entry.getKey());
+                if (player != null) restoreSuspiciousStew(player, state);
+                activeSuspiciousStews.remove(entry.getKey());
+                removeAbilityBossBar(entry.getKey());
+            }
+        }
+
+        private void restoreSuspiciousStew(
+            Player player,
+            SuspiciousStewState state
+        ) {
+            player.removePotionEffect(PotionEffectType.INVISIBILITY);
+            PotionEffect originalInvisibility = state.originalInvisibility();
+            if (originalInvisibility != null) {
+                int remainingDuration = originalInvisibility.getDuration();
+                if (
+                    remainingDuration != PotionEffect.INFINITE_DURATION
+                ) {
+                    remainingDuration -= gameTick - state.startedAtTick();
+                }
+                if (
+                    remainingDuration > 0 ||
+                    remainingDuration == PotionEffect.INFINITE_DURATION
+                ) {
+                    player.addPotionEffect(
+                        new PotionEffect(
+                            PotionEffectType.INVISIBILITY,
+                            remainingDuration,
+                            originalInvisibility.getAmplifier(),
+                            originalInvisibility.isAmbient(),
+                            originalInvisibility.hasParticles(),
+                            originalInvisibility.hasIcon()
+                        ),
+                        true
+                    );
+                }
+            }
+            player.getInventory().setArmorContents(
+                cloneItems(state.originalArmor())
+            );
+        }
+
+        private void startAbilityBossBar(
+            Player player,
+            String abilityName,
+            int durationTicks,
+            BarColor color
+        ) {
+            UUID playerId = player.getUniqueId();
+            removeAbilityBossBar(playerId);
+            BossBar bar = Bukkit.createBossBar(
+                abilityName,
+                color,
+                BarStyle.SOLID
+            );
+            bar.addPlayer(player);
+            activeAbilityBossBars.put(
+                playerId,
+                new AbilityBossBarState(
+                    bar,
+                    abilityName,
+                    durationTicks,
+                    gameTick + durationTicks
+                )
+            );
+        }
+
+        private void tickAbilityBossBars() {
+            for (Map.Entry<UUID, AbilityBossBarState> entry : new ArrayList<>(
+                activeAbilityBossBars.entrySet()
+            )) {
+                UUID playerId = entry.getKey();
+                AbilityBossBarState state = entry.getValue();
+                int ticksRemaining = state.expiresAtTick() - gameTick;
+                Player player = Bukkit.getPlayer(playerId);
+                if (
+                    ticksRemaining <= 0 ||
+                    player == null ||
+                    !player.isOnline()
+                ) {
+                    removeAbilityBossBar(playerId);
+                    continue;
+                }
+                int secondsRemaining = (ticksRemaining + 19) / 20;
+                state.bar().setTitle(
+                    state.abilityName() +
+                        " ends in " +
+                        secondsRemaining +
+                        "s"
+                );
+                state.bar().setProgress(
+                    Math.max(
+                        0,
+                        Math.min(
+                            1,
+                            (double) ticksRemaining / state.durationTicks()
+                        )
+                    )
+                );
+            }
+        }
+
+        private void removeAbilityBossBar(UUID playerId) {
+            AbilityBossBarState state = activeAbilityBossBars.remove(playerId);
+            if (state == null) return;
+            state.bar().removeAll();
+            state.bar().setVisible(false);
+        }
+
+        private void clearAbilityBossBars() {
+            for (UUID playerId : Set.copyOf(activeAbilityBossBars.keySet())) {
+                removeAbilityBossBar(playerId);
+            }
         }
 
         private boolean abilityReady(Player player) {
@@ -3089,9 +3412,13 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             for (Player player : getPlayers()) {
                 removeActionItems(player, "settings");
+                if (isHost(player)) {
+                    giveHostItem(player);
+                } else {
+                    giveKitSelectionItem(player);
+                    giveSettingsViewItem(player);
+                }
             }
-            Player host = hostId == null ? null : Bukkit.getPlayer(hostId);
-            if (host != null) giveHostItem(host);
             roles.clear();
             kitSelections.clear();
             participants.clear();
@@ -3103,6 +3430,11 @@ public final class ContainmentLobbyType extends LobbyType {
             randomKitSelections.clear();
             abilityReadyAt.clear();
             activeDisguises.clear();
+            activeSuspiciousStews.clear();
+            clearAbilityBossBars();
+            suspiciousTrailUntil.clear();
+            lastTrailLocations.clear();
+            suspiciousTrail.clear();
             meetingReturnLocations.clear();
             playerColorNames.clear();
             originalGameModes.clear();
@@ -3141,6 +3473,13 @@ public final class ContainmentLobbyType extends LobbyType {
         private void restorePlayer(Player player) {
             UUID id = player.getUniqueId();
             activeDisguises.remove(id);
+            SuspiciousStewState suspiciousStew = activeSuspiciousStews.remove(
+                id
+            );
+            if (suspiciousStew != null) {
+                restoreSuspiciousStew(player, suspiciousStew);
+            }
+            removeAbilityBossBar(id);
             var persistentData = player.getPersistentDataContainer();
             boolean hadGhostState = persistentData.has(
                 GHOST_STATE,
@@ -3436,7 +3775,23 @@ public final class ContainmentLobbyType extends LobbyType {
 
         private record DisguiseState(
             PlayerProfile originalProfile,
+            ItemStack[] originalStorage,
             ItemStack[] originalArmor,
+            ItemStack originalOffHand,
+            int expiresAtTick
+        ) {}
+
+        private record SuspiciousStewState(
+            PotionEffect originalInvisibility,
+            ItemStack[] originalArmor,
+            int startedAtTick,
+            int expiresAtTick
+        ) {}
+
+        private record AbilityBossBarState(
+            BossBar bar,
+            String abilityName,
+            int durationTicks,
             int expiresAtTick
         ) {}
 
@@ -3455,6 +3810,7 @@ public final class ContainmentLobbyType extends LobbyType {
             private final ContainmentLobbyInstance lobby;
             private final MenuKind kind;
             private final Inventory inventory;
+            private boolean readOnly;
             private List<UUID> targets = List.of();
             private List<ContainmentKit> kits = List.of();
 
