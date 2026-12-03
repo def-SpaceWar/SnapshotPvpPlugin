@@ -1,19 +1,5 @@
 package com.defspacemine.snapshotpvp.lobby;
 
-import com.defspacemine.snapshotpvp.BlindnessVisibilityListener;
-import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
-import com.defspacemine.snapshotpvp.containment.ContainmentAlignment;
-import com.defspacemine.snapshotpvp.containment.ContainmentKit;
-import com.defspacemine.snapshotpvp.containment.ContainmentKits;
-import com.defspacemine.snapshotpvp.containment.ContainmentMap;
-import com.defspacemine.snapshotpvp.containment.ContainmentRole;
-import com.defspacemine.snapshotpvp.containment.LaboratoryContainmentMap;
-import com.defspacemine.snapshotpvp.scoreboard.GlobalScoreboardManager;
-import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
-import com.destroystokyo.paper.profile.ProfileProperty;
-import com.destroystokyo.paper.profile.PlayerProfile;
-import io.papermc.paper.chat.ChatRenderer;
-import io.papermc.paper.event.player.AsyncChatEvent;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -29,11 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
-import net.kyori.adventure.title.Title;
+
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.DyeColor;
@@ -42,6 +24,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.attribute.Attribute;
@@ -58,42 +41,40 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.entity.EntityToggleSwimEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExhaustionEvent;
-import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
-import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.entity.EntityToggleSwimEvent;
+import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.hanging.HangingBreakByEntityEvent;
+import org.bukkit.event.hanging.HangingBreakEvent;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.hanging.HangingBreakEvent;
-import org.bukkit.event.hanging.HangingBreakByEntityEvent;
-import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInputEvent;
-import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.LeatherArmorMeta;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.Particle;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
-import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.DisplaySlot;
 import org.bukkit.scoreboard.Objective;
@@ -103,6 +84,27 @@ import org.bukkit.scoreboard.Team.Option;
 import org.bukkit.scoreboard.Team.OptionStatus;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
+
+import com.defspacemine.snapshotpvp.BlindnessVisibilityListener;
+import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
+import com.defspacemine.snapshotpvp.containment.ContainmentAlignment;
+import com.defspacemine.snapshotpvp.containment.ContainmentKit;
+import com.defspacemine.snapshotpvp.containment.ContainmentKits;
+import com.defspacemine.snapshotpvp.containment.ContainmentMap;
+import com.defspacemine.snapshotpvp.containment.ContainmentRole;
+import com.defspacemine.snapshotpvp.containment.LaboratoryContainmentMap;
+import com.defspacemine.snapshotpvp.scoreboard.GlobalScoreboardManager;
+import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
+import com.destroystokyo.paper.profile.PlayerProfile;
+import com.destroystokyo.paper.profile.ProfileProperty;
+
+import io.papermc.paper.chat.ChatRenderer;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.title.Title;
 
 public final class ContainmentLobbyType extends LobbyType {
 
@@ -743,26 +745,20 @@ public final class ContainmentLobbyType extends LobbyType {
 
             setContainmentScoreLine(
                 objective,
-                ChatColor.GOLD,
-                "Role",
-                score--
-            );
-            setContainmentScoreLine(
-                objective,
                 role.chatColor(),
                 role.displayName(),
                 score--
             );
             setContainmentScoreLine(
                 objective,
-                ChatColor.GOLD,
-                "Alignment",
+                role.alignment().chatColor(),
+                role.alignment().displayName(),
                 score--
             );
             setContainmentScoreLine(
                 objective,
-                role.alignment().chatColor(),
-                role.alignment().displayName(),
+                role.chatColor(),
+                " ",
                 score--
             );
             setContainmentScoreLine(
@@ -781,8 +777,14 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             setContainmentScoreLine(
                 objective,
+                role.chatColor(),
+                "  ",
+                score--
+            );
+            setContainmentScoreLine(
+                objective,
                 ChatColor.GOLD,
-                "Victory",
+                "Win Condition",
                 score--
             );
             for (String line : roleVictoryCondition(role)) {
