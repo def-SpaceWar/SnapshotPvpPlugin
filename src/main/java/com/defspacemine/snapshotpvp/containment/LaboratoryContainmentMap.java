@@ -36,6 +36,11 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     }
 
     @Override
+    public ContainmentMapBounds bounds() {
+        return new ContainmentMapBounds(WORLD_MIN, WORLD_MAX);
+    }
+
+    @Override
     public void copyTo(World targetWorld) {
         World sourceWorld = Bukkit.getWorld(SOURCE_WORLD);
         if (sourceWorld == null) {

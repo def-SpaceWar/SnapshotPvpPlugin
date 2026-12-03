@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -85,13 +86,17 @@ import org.bukkit.scoreboard.Team.OptionStatus;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import com.sk89q.worldedit.math.BlockVector3;
+
 import com.defspacemine.snapshotpvp.BlindnessVisibilityListener;
 import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 import com.defspacemine.snapshotpvp.containment.ContainmentAlignment;
 import com.defspacemine.snapshotpvp.containment.ContainmentKit;
 import com.defspacemine.snapshotpvp.containment.ContainmentKits;
 import com.defspacemine.snapshotpvp.containment.ContainmentMap;
+import com.defspacemine.snapshotpvp.containment.ContainmentMinimap;
 import com.defspacemine.snapshotpvp.containment.ContainmentRole;
+import com.defspacemine.snapshotpvp.containment.ContainmentTaskManager;
 import com.defspacemine.snapshotpvp.containment.LaboratoryContainmentMap;
 import com.defspacemine.snapshotpvp.scoreboard.GlobalScoreboardManager;
 import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
@@ -410,6 +415,7 @@ public final class ContainmentLobbyType extends LobbyType {
         private final UUID lobbyId;
         private final PerViewerGlowPacketSender glowPacketSender = new PerViewerGlowPacketSender(plugin);
         private final ContainmentMap map = new LaboratoryContainmentMap();
+        private ContainmentMinimap minimap;
         private final Set<ContainmentRole> enabledRoles = EnumSet.allOf(
                 ContainmentRole.class);
         private final Map<ContainmentAlignment, Integer> requestedCounts = new EnumMap<>(ContainmentAlignment.class);
@@ -453,6 +459,7 @@ public final class ContainmentLobbyType extends LobbyType {
         private final Map<UUID, Boolean> originalFactionGlowStates = new HashMap<>();
 
         private UUID hostId;
+        private ContainmentTaskManager taskManager;
         private boolean started;
         private boolean rolesAssigned;
         private boolean meeting;
@@ -835,6 +842,8 @@ public final class ContainmentLobbyType extends LobbyType {
             boolean wasParticipant = participants.contains(playerId);
             if (wasParticipant) {
                 deadPlayers.add(playerId);
+                if (taskManager != null && !managerShuttingDown)
+                    taskManager.fail(playerId);
                 if (started && !managerShuttingDown) {
                     reassignPsycopathTargets(playerId);
                 }
@@ -876,6 +885,8 @@ public final class ContainmentLobbyType extends LobbyType {
             if (participants.contains(playerId)) {
                 deadPlayers.add(playerId);
                 waitingForNextRound.add(playerId);
+                if (taskManager != null)
+                    taskManager.fail(playerId);
             }
             restorePlayer(player);
         }
@@ -891,6 +902,9 @@ public final class ContainmentLobbyType extends LobbyType {
             if (!started)
                 return;
             map.onTick(mapWorld);
+            if (rolesAssigned && !meeting && taskManager != null) {
+                taskManager.tick(alivePlayers(), roles);
+            }
             gameTick++;
             if (gameTick % 5 == 0)
                 updateFactionGlows();
@@ -1352,6 +1366,8 @@ public final class ContainmentLobbyType extends LobbyType {
             if (!isAliveParticipant(player))
                 return;
             deadPlayers.add(id);
+            if (taskManager != null)
+                taskManager.fail(id);
             reassignPsycopathTargets(id);
             bodies.put(id, createBody(player));
             lockPlayer(player);
@@ -1722,6 +1738,8 @@ public final class ContainmentLobbyType extends LobbyType {
             if (player == null || !isAliveParticipant(player))
                 return;
             sterilizedPlayers.add(playerId);
+            if (taskManager != null)
+                taskManager.fail(playerId);
             lockPlayer(player);
             updateFactionGlows();
             broadcast(
@@ -1740,7 +1758,10 @@ public final class ContainmentLobbyType extends LobbyType {
         @Override
         public void onDestroy() {
             endGame(null, false);
+            destroyTaskManager();
             clearCopiedMap();
+            if (minimap != null)
+                minimap.destroy();
             GlobalTablistManager.removeTablistHandler(world.getName());
             GlobalTablistManager.removeTablistHandler(mapWorld.getName());
             GlobalScoreboardManager.removeBoardHandler(world.getName());
@@ -2308,6 +2329,31 @@ public final class ContainmentLobbyType extends LobbyType {
                                 NamedTextColor.RED));
                 return;
             }
+            try {
+                taskManager = new ContainmentTaskManager(
+                        plugin,
+                        mapWorld,
+                        map.bounds(),
+                        map.taskPools());
+            } catch (IllegalArgumentException exception) {
+                plugin.getLogger().severe(
+                        "Could not configure Containment tasks for " +
+                                map.id() +
+                                ": " +
+                                exception.getMessage());
+                clearCopiedMap();
+                host.sendMessage(
+                        Component.text(
+                                "Containment could not start because its task configuration is invalid.",
+                                NamedTextColor.RED));
+                return;
+            }
+            if (minimap == null) {
+                minimap = new ContainmentMinimap(
+                        mapWorld,
+                        map.bounds(),
+                        this::taskCoordinatesFor);
+            }
             roles.clear();
             psycopathTargets.clear();
             participants.clear();
@@ -2384,6 +2430,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     return;
                 }
                 giveKitItems(player, availableKits, kitContents);
+                giveMinimap(player);
             }
             assignArmorColors(shuffled);
 
@@ -2410,6 +2457,8 @@ public final class ContainmentLobbyType extends LobbyType {
             assignRoles(shuffled);
             assignPsycopathTargets();
             rolesAssigned = true;
+            if (taskManager != null)
+                taskManager.start();
             updateFactionGlows();
             for (UUID id : participants) {
                 Player player = Bukkit.getPlayer(id);
@@ -2505,6 +2554,20 @@ public final class ContainmentLobbyType extends LobbyType {
                     Component.text(
                             "Your kit: " + selectedKit.name(),
                             NamedTextColor.GOLD));
+        }
+
+        private void giveMinimap(Player player) {
+            if (minimap == null) {
+                throw new IllegalStateException(
+                        "Containment minimap was not initialized"
+                );
+            }
+            if (!player.getInventory().addItem(minimap.createItem()).isEmpty()) {
+                player.sendMessage(
+                        Component.text(
+                                "Your Containment map could not fit in your inventory.",
+                                NamedTextColor.RED));
+            }
         }
 
         private void assignPsycopathTargets() {
@@ -3360,6 +3423,7 @@ public final class ContainmentLobbyType extends LobbyType {
                                     NamedTextColor.GRAY));
                 }
             }
+            destroyTaskManager();
             started = false;
             map.clearEffects();
             rolesAssigned = false;
@@ -3444,6 +3508,19 @@ public final class ContainmentLobbyType extends LobbyType {
                     entity.remove();
             }
             mapCopied = false;
+        }
+
+        private Optional<BlockVector3> taskCoordinatesFor(UUID playerId) {
+            return taskManager == null
+                    ? Optional.empty()
+                    : taskManager.coordinatesFor(playerId);
+        }
+
+        private void destroyTaskManager() {
+            if (taskManager == null)
+                return;
+            taskManager.destroy();
+            taskManager = null;
         }
 
         private void restorePlayer(Player player) {

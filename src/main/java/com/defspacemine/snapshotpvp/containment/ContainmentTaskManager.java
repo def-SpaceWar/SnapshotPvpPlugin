@@ -1,0 +1,333 @@
+package com.defspacemine.snapshotpvp.containment;
+
+import com.sk89q.worldedit.math.BlockVector3;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
+import java.util.logging.Level;
+import org.bukkit.Bukkit;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.bukkit.event.HandlerList;
+import org.bukkit.plugin.Plugin;
+
+public final class ContainmentTaskManager {
+    public static final int MIN_ASSIGNMENT_INTERVAL_TICKS = 30 * 20;
+    public static final int MAX_ASSIGNMENT_INTERVAL_TICKS = 60 * 20;
+
+    private final Plugin plugin;
+    private final World mapWorld;
+    private final IntSupplier assignmentIntervalTicks;
+    private final Map<ContainmentTaskPool, List<TaskEntry>> availableTasks =
+        new LinkedHashMap<>();
+    private final Map<UUID, ActiveAssignment> assignments = new LinkedHashMap<>();
+    private final Set<ContainmentTask> managedTasks = Collections.newSetFromMap(
+        new IdentityHashMap<>()
+    );
+
+    private boolean started;
+    private boolean destroyed;
+    private int ticksUntilAssignment;
+
+    public ContainmentTaskManager(
+        Plugin plugin,
+        World mapWorld,
+        ContainmentMapBounds bounds,
+        Map<ContainmentTaskPool, List<Supplier<? extends ContainmentTask>>> taskPools
+    ) {
+        this(
+            plugin,
+            mapWorld,
+            bounds,
+            taskPools,
+            () ->
+                ThreadLocalRandom.current().nextInt(
+                    MIN_ASSIGNMENT_INTERVAL_TICKS,
+                    MAX_ASSIGNMENT_INTERVAL_TICKS + 1
+                )
+        );
+    }
+
+    public ContainmentTaskManager(
+        Plugin plugin,
+        World mapWorld,
+        ContainmentMapBounds bounds,
+        Map<ContainmentTaskPool, List<Supplier<? extends ContainmentTask>>> taskPools,
+        IntSupplier assignmentIntervalTicks
+    ) {
+        this.plugin = Objects.requireNonNull(plugin);
+        this.mapWorld = Objects.requireNonNull(mapWorld);
+        this.assignmentIntervalTicks = Objects.requireNonNull(
+            assignmentIntervalTicks
+        );
+        Objects.requireNonNull(bounds);
+        Objects.requireNonNull(taskPools);
+
+        for (var poolDefinition : taskPools.entrySet()) {
+            ContainmentTaskPool pool = Objects.requireNonNull(
+                poolDefinition.getKey()
+            );
+            List<TaskEntry> tasks = new ArrayList<>();
+            for (var taskFactory : poolDefinition.getValue()) {
+                ContainmentTask task = Objects.requireNonNull(
+                    Objects.requireNonNull(taskFactory).get(),
+                    "Containment task factory returned null"
+                );
+                if (!managedTasks.add(task)) {
+                    throw new IllegalArgumentException(
+                        "A containment task instance cannot appear in multiple pools"
+                    );
+                }
+                BlockVector3 coordinates = Objects.requireNonNull(
+                    task.coordinates(),
+                    "Containment task coordinates cannot be null"
+                );
+                if (!bounds.contains(coordinates)) {
+                    throw new IllegalArgumentException(
+                        "Containment task coordinates are outside map bounds: " +
+                            coordinates
+                    );
+                }
+                tasks.add(new TaskEntry(pool, task));
+            }
+            availableTasks.put(pool, tasks);
+        }
+    }
+
+    public void start() {
+        if (destroyed || started) return;
+        started = true;
+        if (hasAvailableTasks()) scheduleNextAssignment();
+        else ticksUntilAssignment = -1;
+    }
+
+    public void tick(
+        Collection<Player> eligiblePlayers,
+        Map<UUID, ContainmentRole> roles
+    ) {
+        if (!started || destroyed) return;
+        if (ticksUntilAssignment < 0) return;
+        if (ticksUntilAssignment > 0) {
+            ticksUntilAssignment--;
+            return;
+        }
+
+        assignOneTask(eligiblePlayers, roles);
+        boolean everyoneHasTask = (
+            !eligiblePlayers.isEmpty() &&
+            eligiblePlayers.stream().allMatch(player ->
+                assignments.containsKey(player.getUniqueId())
+            )
+        );
+        if (everyoneHasTask || !hasAvailableTasks()) {
+            ticksUntilAssignment = -1;
+        } else {
+            scheduleNextAssignment();
+        }
+    }
+
+    public Optional<BlockVector3> coordinatesFor(UUID playerId) {
+        ActiveAssignment assignment = assignments.get(playerId);
+        return assignment == null
+            ? Optional.empty()
+            : Optional.of(assignment.entry.task.coordinates());
+    }
+
+    public void fail(UUID playerId) {
+        ActiveAssignment assignment = assignments.get(playerId);
+        if (assignment != null) fail(assignment);
+    }
+
+    public void destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        assignments.values().forEach(assignment ->
+            assignment.active = false
+        );
+        assignments.clear();
+        for (ContainmentTask task : List.copyOf(managedTasks)) {
+            try {
+                task.onDestroy();
+            } catch (RuntimeException exception) {
+                plugin
+                    .getLogger()
+                    .log(
+                        Level.SEVERE,
+                        "Could not destroy containment task " +
+                            task.getClass().getName(),
+                        exception
+                    );
+            } finally {
+                HandlerList.unregisterAll(task);
+            }
+        }
+        availableTasks.clear();
+        managedTasks.clear();
+    }
+
+    private void assignOneTask(
+        Collection<Player> eligiblePlayers,
+        Map<UUID, ContainmentRole> roles
+    ) {
+        List<Candidate> candidates = new ArrayList<>();
+        for (Player player : eligiblePlayers) {
+            UUID playerId = player.getUniqueId();
+            ContainmentRole role = roles.get(playerId);
+            if (
+                role == null ||
+                assignments.containsKey(playerId) ||
+                !player.getWorld().equals(mapWorld)
+            ) {
+                continue;
+            }
+
+            List<TaskEntry> roleTasks = availableTasks
+                .entrySet()
+                .stream()
+                .filter(entry -> entry.getKey().accepts(role))
+                .flatMap(entry -> entry.getValue().stream())
+                .toList();
+            if (!roleTasks.isEmpty()) {
+                candidates.add(new Candidate(player, roleTasks));
+            }
+        }
+        if (candidates.isEmpty()) return;
+
+        Candidate candidate = candidates.get(
+            ThreadLocalRandom.current().nextInt(candidates.size())
+        );
+        TaskEntry entry = candidate.availableTasks.get(
+            ThreadLocalRandom.current().nextInt(
+                candidate.availableTasks.size()
+            )
+        );
+        availableTasks.get(entry.pool).remove(entry);
+
+        ActiveAssignment assignment = new ActiveAssignment(
+            candidate.player,
+            entry
+        );
+        assignments.put(candidate.player.getUniqueId(), assignment);
+        Bukkit.getPluginManager().registerEvents(entry.task, plugin);
+        try {
+            entry.task.onAssigned(candidate.player, assignment.context);
+        } catch (RuntimeException | Error failure) {
+            assignments.remove(candidate.player.getUniqueId(), assignment);
+            HandlerList.unregisterAll(entry.task);
+            managedTasks.remove(entry.task);
+            try {
+                entry.task.onFailed(candidate.player);
+            } catch (RuntimeException | Error resetFailure) {
+                failure.addSuppressed(resetFailure);
+            }
+            try {
+                entry.task.onDestroy();
+            } catch (RuntimeException | Error cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private void fail(ActiveAssignment assignment) {
+        if (!assignment.active) return;
+        assignment.active = false;
+        assignments.remove(
+            assignment.player.getUniqueId(),
+            assignment
+        );
+        boolean resetSuccessfully = false;
+        try {
+            assignment.entry.task.onFailed(assignment.player);
+            resetSuccessfully = true;
+        } finally {
+            HandlerList.unregisterAll(assignment.entry.task);
+            if (resetSuccessfully) {
+                availableTasks
+                    .get(assignment.entry.pool)
+                    .add(assignment.entry);
+                scheduleNextAssignment();
+            }
+        }
+    }
+
+    private void complete(ActiveAssignment assignment) {
+        if (!assignment.active) return;
+        assignment.active = false;
+        assignments.remove(
+            assignment.player.getUniqueId(),
+            assignment
+        );
+        try {
+            assignment.entry.task.onComplete(assignment.player);
+        } finally {
+            HandlerList.unregisterAll(assignment.entry.task);
+            managedTasks.remove(assignment.entry.task);
+            if (hasAvailableTasks()) scheduleNextAssignment();
+            else ticksUntilAssignment = -1;
+        }
+    }
+
+    private boolean hasAvailableTasks() {
+        return availableTasks.values().stream().anyMatch(tasks ->
+            !tasks.isEmpty()
+        );
+    }
+
+    private void scheduleNextAssignment() {
+        int intervalTicks = assignmentIntervalTicks.getAsInt();
+        if (intervalTicks <= 0) {
+            throw new IllegalArgumentException(
+                "Containment task assignment interval must be positive"
+            );
+        }
+        ticksUntilAssignment = intervalTicks;
+    }
+
+    private final class ActiveAssignment {
+        private final Player player;
+        private final TaskEntry entry;
+        private final ContainmentTaskContext context = new ContainmentTaskContext() {
+            @Override
+            public Player player() {
+                return player;
+            }
+
+            @Override
+            public World mapWorld() {
+                return mapWorld;
+            }
+
+            @Override
+            public void fail() {
+                ContainmentTaskManager.this.fail(ActiveAssignment.this);
+            }
+
+            @Override
+            public void complete() {
+                ContainmentTaskManager.this.complete(ActiveAssignment.this);
+            }
+        };
+        private boolean active = true;
+
+        private ActiveAssignment(Player player, TaskEntry entry) {
+            this.player = player;
+            this.entry = entry;
+        }
+    }
+
+    private record TaskEntry(ContainmentTaskPool pool, ContainmentTask task) {}
+
+    private record Candidate(Player player, List<TaskEntry> availableTasks) {}
+}
