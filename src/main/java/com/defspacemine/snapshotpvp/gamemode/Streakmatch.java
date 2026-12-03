@@ -185,8 +185,6 @@ public class Streakmatch extends Gamemode implements Listener {
                     (p.getGameMode() == GameMode.SPECTATOR
                         ? ChatColor.YELLOW + "SPECTATOR"
                         : ChatColor.AQUA + "IN LOBBY") +
-                    ChatColor.GRAY +
-                    " | " +
                     goalStreakDisplay(p);
             }
 
