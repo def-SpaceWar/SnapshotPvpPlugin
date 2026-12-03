@@ -645,11 +645,11 @@ public final class ContainmentLobbyType extends LobbyType {
                 objective = board.registerNewObjective(
                         "continfo",
                         Criteria.DUMMY,
-                        Component.text("CONTAINMENT", NamedTextColor.GOLD)
+                        Component.text("---- CONTAINMENT ----", NamedTextColor.GOLD)
                                 .decorate(TextDecoration.BOLD));
             }
             objective.displayName(
-                    Component.text("CONTAINMENT", NamedTextColor.GOLD)
+                    Component.text("---- CONTAINMENT ----", NamedTextColor.GOLD)
                             .decorate(TextDecoration.BOLD));
             objective.setDisplaySlot(DisplaySlot.SIDEBAR);
             for (String entry : new ArrayList<>(board.getEntries())) {
