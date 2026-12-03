@@ -20,6 +20,8 @@ public abstract class LobbyType {
 
         public abstract void onDestroy();
 
+        public void onManagerShutdown() {}
+
         public void onLobbyJoin(Player player) {
             player.getInventory().clear();
             for (String tag : player.getScoreboardTags()) {

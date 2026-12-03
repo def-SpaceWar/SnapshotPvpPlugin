@@ -480,6 +480,7 @@ public final class ContainmentLobbyType extends LobbyType {
         private boolean rolesAssigned;
         private boolean meeting;
         private boolean mapCopied;
+        private boolean managerShuttingDown;
         private boolean revealVotes;
         private int voteDurationSeconds = 30;
         private int roundTicksRemaining = ELEVATOR_TICKS;
@@ -717,22 +718,23 @@ public final class ContainmentLobbyType extends LobbyType {
 
         @Override
         public void onLeaveLobby(Player player) {
-            PLAYER_LOBBIES.remove(player.getUniqueId(), this);
-            boolean wasParticipant = participants.contains(
-                player.getUniqueId()
-            );
+            UUID playerId = player.getUniqueId();
+            PLAYER_LOBBIES.remove(playerId, this);
+            map.stopCrawling(player);
+            boolean wasParticipant = participants.contains(playerId);
             if (wasParticipant) {
-                deadPlayers.add(player.getUniqueId());
+                deadPlayers.add(playerId);
             }
             restorePlayer(player);
             restoreLobbyPlayerVisibility(player);
-            if (wasParticipant) checkWinConditions();
-            kitSelections.remove(player.getUniqueId());
-            randomKitSelections.remove(player.getUniqueId());
+            if (started && !managerShuttingDown) updateFactionGlows();
+            if (wasParticipant && !managerShuttingDown) checkWinConditions();
+            kitSelections.remove(playerId);
+            randomKitSelections.remove(playerId);
             if (player.isOnline()) {
-                waitingForNextRound.remove(player.getUniqueId());
+                waitingForNextRound.remove(playerId);
             }
-            if (hostId != null && hostId.equals(player.getUniqueId())) {
+            if (hostId != null && hostId.equals(playerId)) {
                 hostId = getPlayers()
                     .stream()
                     .map(Player::getUniqueId)
@@ -1690,6 +1692,11 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             updateLobbyTabVisibility();
             org.bukkit.event.HandlerList.unregisterAll(this);
+        }
+
+        @Override
+        public void onManagerShutdown() {
+            managerShuttingDown = true;
         }
 
         private void giveHostItem(Player player) {
@@ -3143,10 +3150,15 @@ public final class ContainmentLobbyType extends LobbyType {
                 GHOST_WALK_SPEED,
                 PersistentDataType.FLOAT
             );
+            boolean hasMatchSnapshot = originalProfiles.containsKey(id);
+            if (!hasMatchSnapshot && hadGhostState) {
+                restorePersistedGhostState(player);
+            } else if (!hasMatchSnapshot && isLegacyGhostState(player)) {
+                restoreLegacyGhostState(player);
+            }
             if (player.getGameMode() == GameMode.SPECTATOR) {
                 player.setSpectatorTarget(null);
             }
-            boolean hasMatchSnapshot = originalProfiles.containsKey(id);
             Team nameTeam = nameTeams.remove(id);
             if (nameTeam != null) {
                 nameTeam.removeEntry(player.getName());

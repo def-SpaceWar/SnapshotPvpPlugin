@@ -132,7 +132,7 @@ final class PerViewerGlowPacketSender {
             Class<?> entityClass,
             Class<?> accessorClass
         ) throws ReflectiveOperationException {
-            Method getId = accessorClass.getMethod("getId");
+            Method getId = findAccessorIdMethod(accessorClass);
             for (Field field : entityClass.getDeclaredFields()) {
                 if (
                     !Modifier.isStatic(field.getModifiers()) ||
@@ -146,6 +146,20 @@ final class PerViewerGlowPacketSender {
             }
             throw new NoSuchFieldException(
                 "Shared entity flags accessor (metadata id 0)"
+            );
+        }
+
+        private static Method findAccessorIdMethod(Class<?> accessorClass)
+            throws NoSuchMethodException {
+            for (String methodName : List.of("id", "getId")) {
+                try {
+                    return accessorClass.getMethod(methodName);
+                } catch (NoSuchMethodException ignored) {
+                    // Try the next known accessor naming convention.
+                }
+            }
+            throw new NoSuchMethodException(
+                "EntityDataAccessor id method (id or getId)"
             );
         }
 

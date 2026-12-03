@@ -111,7 +111,6 @@ public class LobbyManager {
 
         for (Map.Entry<UUID, Player> entry : currentPlayers.entrySet()) {
             if (trackedPlayers.putIfAbsent(entry.getKey(), entry.getValue()) == null) {
-                lobby.onLeaveLobby(entry.getValue());
                 lobby.onLobbyJoin(entry.getValue());
             }
         }
@@ -122,7 +121,20 @@ public class LobbyManager {
             lobbyTask.cancel();
             lobbyTask = null;
         }
-        for (LobbyInstance active : new ArrayList<>(activeLobbies)) {
+        List<LobbyInstance> lobbiesBeingDestroyed = new ArrayList<>(
+            activeLobbies
+        );
+        for (LobbyInstance active : lobbiesBeingDestroyed) {
+            active.onManagerShutdown();
+            Map<UUID, Player> trackedPlayers = lobbyPlayers.get(active);
+            if (trackedPlayers != null) {
+                for (UUID playerId : new ArrayList<>(trackedPlayers.keySet())) {
+                    Player player = trackedPlayers.remove(playerId);
+                    if (player != null) active.onLeaveLobby(player);
+                }
+            }
+        }
+        for (LobbyInstance active : lobbiesBeingDestroyed) {
             active.onDestroy();
         }
         activeLobbies.clear();
