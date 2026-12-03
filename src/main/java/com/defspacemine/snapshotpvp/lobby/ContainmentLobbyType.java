@@ -2021,6 +2021,9 @@ public final class ContainmentLobbyType extends LobbyType {
                         Component.text(
                                 playerLabel(candidate),
                                 NamedTextColor.WHITE));
+                if (meta instanceof org.bukkit.inventory.meta.SkullMeta skullMeta) {
+                    skullMeta.setOwnerProfile(candidate.getPlayerProfile());
+                }
                 meta.lore(
                         List.of(Component.text("Click to select", NamedTextColor.GRAY)));
                 head.setItemMeta(meta);
