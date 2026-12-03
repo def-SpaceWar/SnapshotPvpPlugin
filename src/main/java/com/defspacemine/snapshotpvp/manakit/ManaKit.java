@@ -1,5 +1,6 @@
 package com.defspacemine.snapshotpvp.manakit;
 
+import com.defspacemine.snapshotpvp.MannequinFighter;
 import java.util.List;
 
 import net.kyori.adventure.text.Component;
@@ -15,9 +16,11 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Trident;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntityToggleGlideEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
@@ -125,6 +128,15 @@ public abstract class ManaKit {
 
     public static boolean isInShadowWorld(Player player) {
         return player.getWorld().getName().endsWith(SHADOW_SUFFIX);
+    }
+
+    public static boolean isFighterTarget(Entity entity) {
+        return entity instanceof Mannequin mannequin &&
+            MannequinFighter.isFighter(mannequin);
+    }
+
+    public static boolean isPlayerOrFighterTarget(Entity entity) {
+        return entity instanceof Player || isFighterTarget(entity);
     }
 
     public static int getShadowWorldTimer(Player player) {
@@ -269,9 +281,9 @@ public abstract class ManaKit {
 
     public void onDeathShadow(Player p, PlayerDeathEvent e) {}
 
-    public void onKill(Player p, PlayerDeathEvent e) {}
+    public void onKill(Player p, EntityDeathEvent e) {}
 
-    public void onKillShadow(Player p, PlayerDeathEvent e) {}
+    public void onKillShadow(Player p, EntityDeathEvent e) {}
 
     public void onEnterCombat(Player p) {}
 

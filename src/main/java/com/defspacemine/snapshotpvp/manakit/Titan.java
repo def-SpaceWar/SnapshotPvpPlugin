@@ -23,6 +23,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -319,7 +320,7 @@ public class Titan extends ManaKit {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         int furyC = pdc.get(furyCounter, PersistentDataType.INTEGER);
         p.addPotionEffect(

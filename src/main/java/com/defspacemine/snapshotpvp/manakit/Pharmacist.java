@@ -11,6 +11,7 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.PotionMeta;
@@ -509,7 +510,7 @@ public class Pharmacist extends ManaKit {
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player))
+        if (!ManaKit.isPlayerOrFighterTarget(e.getEntity()))
             return;
         int killstreak = SnapshotPvpPlugin.getPlayerScore(p, "dummyKillstreak");
         PersistentDataContainer pdc = p.getPersistentDataContainer();
@@ -519,7 +520,7 @@ public class Pharmacist extends ManaKit {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         givePotion(p, randomTipped());
         givePotion(p, randomPotion());
         givePotion(p, randomSplash());

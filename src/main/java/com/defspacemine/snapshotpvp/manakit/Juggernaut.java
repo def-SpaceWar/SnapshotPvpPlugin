@@ -17,6 +17,7 @@ import org.bukkit.entity.Projectile;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -171,7 +172,7 @@ public class Juggernaut extends ManaKit {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         if (p.isDead()) return;
         p.addPotionEffect(
             new PotionEffect(PotionEffectType.HEALTH_BOOST, -1, 1)

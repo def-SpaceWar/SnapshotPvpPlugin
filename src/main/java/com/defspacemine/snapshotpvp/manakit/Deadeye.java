@@ -21,6 +21,7 @@ import org.bukkit.entity.Projectile;
 import org.bukkit.entity.SpectralArrow;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -265,7 +266,7 @@ public class Deadeye extends ManaKit {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         if (SnapshotPvpPlugin.countInv(p, Material.ARROW) < maxArrows) {
             capAndRestockArrows(p);
             playItemGainFeedback(p);

@@ -28,6 +28,7 @@ import org.bukkit.entity.Warden;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -338,7 +339,7 @@ public class SculkWarrior extends ManaKit {
             return;
         }
 
-        if (e.getEntity() instanceof Player) {
+        if (ManaKit.isPlayerOrFighterTarget(e.getEntity())) {
             pdc.set(
                 sonicBoomShardCounter,
                 PersistentDataType.INTEGER,
@@ -352,7 +353,7 @@ public class SculkWarrior extends ManaKit {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         int shriekerRestockC = pdc.get(
             shriekerRestockCounter,

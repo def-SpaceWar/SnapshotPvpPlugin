@@ -18,6 +18,7 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.CrossbowMeta;
@@ -168,7 +169,7 @@ public class LightPaladin extends ManaKit {
         }
     }
 
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         PotionEffect potionEffect = p.getPotionEffect(
             PotionEffectType.REGENERATION
         );
@@ -196,7 +197,7 @@ public class LightPaladin extends ManaKit {
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player)) return;
+        if (!ManaKit.isPlayerOrFighterTarget(e.getEntity())) return;
 
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         pdc.set(

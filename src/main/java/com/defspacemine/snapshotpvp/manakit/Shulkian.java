@@ -18,6 +18,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -233,7 +234,7 @@ public class Shulkian extends ManaKit {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         SnapshotPvpPlugin.clearInv(p, teleportArrow);
         p.getInventory().addItem(teleportArrow);
         playItemGainFeedback(p);
@@ -241,7 +242,7 @@ public class Shulkian extends ManaKit {
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player)) return;
+        if (!ManaKit.isPlayerOrFighterTarget(e.getEntity())) return;
 
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         int previousHits = pdc.getOrDefault(

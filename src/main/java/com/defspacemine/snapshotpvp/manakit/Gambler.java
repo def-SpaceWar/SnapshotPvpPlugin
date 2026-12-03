@@ -26,6 +26,7 @@ import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -271,7 +272,7 @@ public class Gambler extends ManaKit {
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player)) return;
+        if (!ManaKit.isPlayerOrFighterTarget(e.getEntity())) return;
         DamageType type = e.getDamageSource().getDamageType();
         if (
             type == DamageType.MOB_ATTACK ||
@@ -388,7 +389,7 @@ public class Gambler extends ManaKit {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         int luckLevel = 0;
         if (p.hasPotionEffect(PotionEffectType.LUCK)) {

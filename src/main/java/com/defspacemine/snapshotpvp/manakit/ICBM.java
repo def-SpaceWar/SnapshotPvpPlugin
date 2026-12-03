@@ -11,6 +11,7 @@ import org.bukkit.entity.Firework;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.FireworkMeta;
@@ -159,7 +160,7 @@ public class ICBM extends ManaKit {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         int terrorismC = pdc.get(terrorismCounter, PersistentDataType.INTEGER);
         pdc.set(terrorismCounter, PersistentDataType.INTEGER, terrorismC + 1);

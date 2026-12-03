@@ -18,6 +18,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -132,7 +133,7 @@ public class AtlantianPrince extends ManaKit implements Listener {
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player)) return;
+        if (!ManaKit.isPlayerOrFighterTarget(e.getEntity())) return;
         if (hasRoyalFloodItem(p)) return;
 
         PersistentDataContainer pdc = p.getPersistentDataContainer();
@@ -274,7 +275,7 @@ public class AtlantianPrince extends ManaKit implements Listener {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         playAbilityFeedback(p);
         p.setHealth(p.getHealth() + (p.getMaxHealth() - p.getHealth()) * .4);
         p.addPotionEffect(

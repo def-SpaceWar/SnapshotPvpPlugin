@@ -501,7 +501,7 @@ public class CactusChampion extends ManaKit {
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (e.getEntity() instanceof Player) {
+        if (ManaKit.isPlayerOrFighterTarget(e.getEntity())) {
             PersistentDataContainer pdc = p.getPersistentDataContainer();
             pdc.set(
                 cactusTotemCounter,

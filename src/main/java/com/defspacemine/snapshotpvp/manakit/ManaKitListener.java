@@ -31,6 +31,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntityToggleGlideEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
@@ -626,6 +627,38 @@ public final class ManaKitListener implements Listener {
                 else attackerKit.onKill(attacker, event);
             }
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onFighterDeath(EntityDeathEvent event) {
+        if (!ManaKit.isFighterTarget(event.getEntity())) return;
+        if (
+            !(event.getDamageSource().getCausingEntity() instanceof Player attacker)
+        ) return;
+        if (!attacker.getScoreboardTags().contains("combat")) return;
+
+        Team victimTeam = SnapshotPvpPlugin.getTeamG(event.getEntity());
+        if (
+            victimTeam != null &&
+            victimTeam.equals(SnapshotPvpPlugin.getTeam(attacker))
+        ) return;
+
+        int killstreak = SnapshotPvpPlugin.getPlayerScore(
+            attacker,
+            "dummyKillstreak"
+        );
+        SnapshotPvpPlugin.setPlayerScore(
+            attacker,
+            "dummyKillstreak",
+            killstreak + 1
+        );
+        ManaKit attackerKit = getPlayerKit(attacker);
+        if (attackerKit == null) return;
+        if (ManaKit.isInShadowWorld(attacker)) attackerKit.onKillShadow(
+            attacker,
+            event
+        );
+        else attackerKit.onKill(attacker, event);
     }
 
     @EventHandler

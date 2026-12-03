@@ -28,6 +28,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
@@ -261,7 +262,7 @@ public class Hacker extends ManaKit implements Listener {
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (e.getEntity() instanceof Player) {
+        if (ManaKit.isPlayerOrFighterTarget(e.getEntity())) {
             handleAttackCharges(p);
         }
     }
@@ -338,7 +339,7 @@ public class Hacker extends ManaKit implements Listener {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         if (!hasFlightItemInInventory(p)) {
             giveFlightItem(p);
         }

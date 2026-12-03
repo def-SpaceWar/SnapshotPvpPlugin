@@ -143,7 +143,7 @@ public class Squire extends ManaKit {
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (e.getEntity() instanceof Player) {
+        if (ManaKit.isPlayerOrFighterTarget(e.getEntity())) {
             PersistentDataContainer pdc = p.getPersistentDataContainer();
             pdc.set(honorableRestockCounter, PersistentDataType.INTEGER,
                     pdc.get(honorableRestockCounter, PersistentDataType.INTEGER) + 1);

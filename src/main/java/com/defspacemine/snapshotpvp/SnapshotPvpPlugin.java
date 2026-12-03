@@ -40,6 +40,7 @@ import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -47,6 +48,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -620,6 +622,7 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        MannequinFighter.stopAll();
         if (blindnessVisibilityListener != null) {
             blindnessVisibilityListener.clearHiddenEntities();
         }
@@ -629,6 +632,25 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
         GlobalScoreboardManager.scoreboardHandlerRegistry.clear();
         GlobalTablistManager.tablistHandlerRegistry.clear();
         HandlerList.unregisterAll((org.bukkit.plugin.Plugin) this);
+    }
+
+    @EventHandler
+    public void onMannequinSpawn(EntitySpawnEvent event) {
+        if (!(event.getEntity() instanceof Mannequin mannequin)) return;
+
+        MannequinFighter.Difficulty difficulty = null;
+        if (mannequin.getScoreboardTags().contains("fighter_easy")) {
+            difficulty = MannequinFighter.Difficulty.EASY;
+        } else if (mannequin.getScoreboardTags().contains("fighter_medium")) {
+            difficulty = MannequinFighter.Difficulty.MEDIUM;
+        } else if (mannequin.getScoreboardTags().contains("fighter_hard")) {
+            difficulty = MannequinFighter.Difficulty.HARD;
+        } else if (mannequin.getScoreboardTags().contains("fighter_expert")) {
+            difficulty = MannequinFighter.Difficulty.EXPERT;
+        } else if (mannequin.getScoreboardTags().contains("fighter_master")) {
+            difficulty = MannequinFighter.Difficulty.MASTER;
+        }
+        if (difficulty != null) new MannequinFighter(this, mannequin, difficulty);
     }
 
     public void hub(CommandSender sender) {

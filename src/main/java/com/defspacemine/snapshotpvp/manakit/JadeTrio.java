@@ -31,6 +31,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -191,7 +192,7 @@ public class JadeTrio extends ManaKit {
     }
 
     @Override
-    public void onKill(Player p, PlayerDeathEvent e) {
+    public void onKill(Player p, EntityDeathEvent e) {
         playAbilityFeedback(p);
         p.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 200, 1));
         p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 200, 1));
@@ -199,7 +200,7 @@ public class JadeTrio extends ManaKit {
     }
 
     @Override
-    public void onKillShadow(Player p, PlayerDeathEvent e) {
+    public void onKillShadow(Player p, EntityDeathEvent e) {
         onKill(p, e);
     }
 

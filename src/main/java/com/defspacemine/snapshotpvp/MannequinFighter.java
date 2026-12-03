@@ -70,6 +70,8 @@ import org.bukkit.util.Vector;
  */
 public class MannequinFighter {
 
+    private static final Set<MannequinFighter> ACTIVE_FIGHTERS = new HashSet<>();
+
     public final Mannequin mannequin;
     private final Plugin plugin;
     private final Difficulty difficulty;
@@ -590,6 +592,21 @@ public class MannequinFighter {
         this.approachFactor = rollApproachFactor();
         configureMannequin();
         startCombatLoop();
+        ACTIVE_FIGHTERS.add(this);
+    }
+
+    public static boolean isFighter(Mannequin mannequin) {
+        return ACTIVE_FIGHTERS
+            .stream()
+            .anyMatch(fighter ->
+                fighter.mannequin.getUniqueId().equals(mannequin.getUniqueId())
+            );
+    }
+
+    public static void stopAll() {
+        for (MannequinFighter fighter : List.copyOf(ACTIVE_FIGHTERS)) {
+            fighter.stop();
+        }
     }
 
     private void configureMannequin() {
@@ -613,6 +630,7 @@ public class MannequinFighter {
 
     public void stop() {
         if (task != null) task.cancel();
+        ACTIVE_FIGHTERS.remove(this);
     }
 
     private void startCombatLoop() {
@@ -620,7 +638,7 @@ public class MannequinFighter {
             @Override
             public void run() {
                 if (!mannequin.isValid() || mannequin.isDead()) {
-                    cancel();
+                    stop();
                     return;
                 }
 
