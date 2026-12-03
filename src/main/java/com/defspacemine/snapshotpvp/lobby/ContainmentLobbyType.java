@@ -8,6 +8,7 @@ import com.defspacemine.snapshotpvp.containment.ContainmentKits;
 import com.defspacemine.snapshotpvp.containment.ContainmentMap;
 import com.defspacemine.snapshotpvp.containment.ContainmentRole;
 import com.defspacemine.snapshotpvp.containment.LaboratoryContainmentMap;
+import com.defspacemine.snapshotpvp.scoreboard.GlobalScoreboardManager;
 import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.destroystokyo.paper.profile.PlayerProfile;
@@ -90,6 +91,10 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scoreboard.Criteria;
+import org.bukkit.scoreboard.DisplaySlot;
+import org.bukkit.scoreboard.Objective;
+import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 import org.bukkit.scoreboard.Team.Option;
 import org.bukkit.scoreboard.Team.OptionStatus;
@@ -103,7 +108,7 @@ public final class ContainmentLobbyType extends LobbyType {
         new ConcurrentHashMap<>();
     private static final Map<String, ContainmentLobbyInstance> WORLD_LOBBIES =
         new ConcurrentHashMap<>();
-    private static final int ELEVATOR_TICKS = 8 * 60 * 20;
+    private static final int ELEVATOR_TICKS = 5 * 60 * 20;
     private static final int BODY_DELAY_TICKS = 15 * 20;
     private static final int ROLE_ASSIGNMENT_DELAY_TICKS = 15 * 20;
     private static final int POST_MEETING_ABILITY_GRACE_TICKS = 15 * 20;
@@ -513,6 +518,14 @@ public final class ContainmentLobbyType extends LobbyType {
                 mapWorld.getName(),
                 this::updateTablist
             );
+            GlobalScoreboardManager.registerBoardHandler(
+                world.getName(),
+                this::updateContainmentScoreboard
+            );
+            GlobalScoreboardManager.registerBoardHandler(
+                mapWorld.getName(),
+                this::updateContainmentScoreboard
+            );
             SnapshotPvpPlugin.pluginManager.registerEvents(this, plugin);
         }
 
@@ -672,6 +685,179 @@ public final class ContainmentLobbyType extends LobbyType {
             }
 
             viewer.sendPlayerListHeaderAndFooter(header, footer.build());
+        }
+
+        private void updateContainmentScoreboard(Player viewer) {
+            if (
+                PLAYER_LOBBIES.get(viewer.getUniqueId()) != this ||
+                !started
+            ) {
+                viewer.setScoreboard(
+                    Bukkit.getScoreboardManager().getMainScoreboard()
+                );
+                return;
+            }
+
+            Scoreboard board = GlobalScoreboardManager.makeNewScoreboard(
+                viewer,
+                viewer.getWorld().getPlayers()
+            );
+            Objective objective = board.getObjective("continfo");
+            if (objective == null) {
+                objective = board.registerNewObjective(
+                    "continfo",
+                    Criteria.DUMMY,
+                    Component.text("CONTAINMENT", NamedTextColor.GOLD)
+                        .decorate(TextDecoration.BOLD)
+                );
+            }
+            objective.displayName(
+                Component.text("CONTAINMENT", NamedTextColor.GOLD)
+                    .decorate(TextDecoration.BOLD)
+            );
+            objective.setDisplaySlot(DisplaySlot.SIDEBAR);
+            for (String entry : new ArrayList<>(board.getEntries())) {
+                objective.getScore(entry).resetScore();
+            }
+
+            int score = 15;
+            ContainmentRole role = roles.get(viewer.getUniqueId());
+            if (role == null) {
+                setContainmentScoreLine(
+                    objective,
+                    ChatColor.YELLOW,
+                    "Waiting for role",
+                    score--
+                );
+                setContainmentScoreLine(
+                    objective,
+                    ChatColor.GRAY,
+                    "Roles are assigned shortly",
+                    score--
+                );
+                return;
+            }
+
+            setContainmentScoreLine(
+                objective,
+                ChatColor.GOLD,
+                "Role",
+                score--
+            );
+            setContainmentScoreLine(
+                objective,
+                role.chatColor(),
+                role.displayName(),
+                score--
+            );
+            setContainmentScoreLine(
+                objective,
+                ChatColor.GOLD,
+                "Alignment",
+                score--
+            );
+            setContainmentScoreLine(
+                objective,
+                role.alignment().chatColor(),
+                role.alignment().displayName(),
+                score--
+            );
+            setContainmentScoreLine(
+                objective,
+                ChatColor.GOLD,
+                "Your role",
+                score--
+            );
+            for (String line : roleGuidance(role)) {
+                setContainmentScoreLine(
+                    objective,
+                    ChatColor.GRAY,
+                    line,
+                    score--
+                );
+            }
+            setContainmentScoreLine(
+                objective,
+                ChatColor.GOLD,
+                "Victory",
+                score--
+            );
+            for (String line : alignmentVictoryCondition(role.alignment())) {
+                setContainmentScoreLine(
+                    objective,
+                    ChatColor.WHITE,
+                    line,
+                    score--
+                );
+            }
+            int seconds = Math.max(0, roundTicksRemaining / 20);
+            setContainmentScoreLine(
+                objective,
+                ChatColor.YELLOW,
+                String.format("Time %02d:%02d", seconds / 60, seconds % 60),
+                score
+            );
+        }
+
+        private void setContainmentScoreLine(
+            Objective objective,
+            ChatColor color,
+            String text,
+            int score
+        ) {
+            GlobalScoreboardManager.setHiddenScore(
+                objective,
+                color + text,
+                score
+            );
+        }
+
+        private List<String> roleGuidance(ContainmentRole role) {
+            return switch (role) {
+                case SCIENTIST -> List.of(
+                    "Find hostile players and",
+                    "eliminate Infected and Third Party."
+                );
+                case MEDICAL_SCIENTIST -> List.of(
+                    "Revive one eliminated player",
+                    "and help Scientists survive."
+                );
+                case GOVERNOR -> List.of(
+                    "Your vote counts twice",
+                    "during meetings."
+                );
+                case HEAD_SCIENTIST -> List.of(
+                    "Use your one-time forced",
+                    "sterilization vote wisely."
+                );
+                case DOPPELGANGER -> List.of(
+                    "Copy a player's appearance",
+                    "and kit to eliminate Scientists."
+                );
+                case SUSPICIOUS_STEW -> List.of(
+                    "Use stealth to eliminate",
+                    "the Scientists."
+                );
+                case SOCIOPATH -> List.of(
+                    "Get sterilized by a meeting",
+                    "vote to win alone."
+                );
+            };
+        }
+
+        private List<String> alignmentVictoryCondition(
+            ContainmentAlignment alignment
+        ) {
+            return switch (alignment) {
+                case SCIENTIST -> List.of(
+                    "Eliminate Infected and Third Party,",
+                    "or survive until time runs out."
+                );
+                case INFECTED -> List.of("Eliminate all Scientists.");
+                case THIRD_PARTY -> List.of(
+                    "Be sterilized by a meeting vote."
+                );
+            };
         }
 
         @Override
@@ -1719,6 +1905,8 @@ public final class ContainmentLobbyType extends LobbyType {
             clearCopiedMap();
             GlobalTablistManager.removeTablistHandler(world.getName());
             GlobalTablistManager.removeTablistHandler(mapWorld.getName());
+            GlobalScoreboardManager.removeBoardHandler(world.getName());
+            GlobalScoreboardManager.removeBoardHandler(mapWorld.getName());
             WORLD_LOBBIES.remove(world.getName(), this);
             WORLD_LOBBIES.remove(mapWorld.getName(), this);
             for (Player player : getPlayers()) {
@@ -1958,15 +2146,15 @@ public final class ContainmentLobbyType extends LobbyType {
                 (revealVotes ? "Shown after voting" : "Hidden by default") +
                     (readOnly ? "" : " - click to toggle")
             );
-            setMenuItem(
-                menu.inventory,
-                49,
-                Material.LIME_CONCRETE,
-                "Start Containment",
-                readOnly
-                    ? getPlayers().size() + " players in this lobby"
-                    : getPlayers().size() + " players in this lobby - host only"
-            );
+            if (!readOnly) {
+                setMenuItem(
+                    menu.inventory,
+                    49,
+                    Material.LIME_CONCRETE,
+                    "Start Containment",
+                    getPlayers().size() + " players in this lobby"
+                );
+            }
             player.openInventory(menu.inventory);
         }
 
@@ -2468,6 +2656,15 @@ public final class ContainmentLobbyType extends LobbyType {
                         "Your role: " + roles.get(id).displayName(),
                         NamedTextColor.GOLD
                     )
+                );
+                ContainmentRole role = roles.get(id);
+                player.sendTitle(
+                    role.chatColor() + role.displayName(),
+                    role.alignment().chatColor() +
+                        role.alignment().displayName(),
+                    10,
+                    70,
+                    20
                 );
                 giveRoleAbilityItem(player);
             }
