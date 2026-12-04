@@ -1085,8 +1085,8 @@ public final class ContainmentLobbyType extends LobbyType {
             if (isAliveParticipant(player) &&
                     event.getClickedBlock() != null &&
                     !canInteractWithTask(player, event.getClickedBlock()) &&
-                    (event.getClickedBlock().getType().name().endsWith("_SHELF") ||
-                            event.getClickedBlock().getType() == Material.DECORATED_POT)) {
+                    isRestrictedBlockInteraction(
+                            event.getClickedBlock().getType())) {
                 event.setCancelled(true);
             }
             if (event.getHand() == EquipmentSlot.OFF_HAND)
@@ -1407,6 +1407,18 @@ public final class ContainmentLobbyType extends LobbyType {
             return taskManager != null &&
                     isAliveParticipant(player) &&
                     taskManager.canInteract(player, entity);
+        }
+
+        private boolean isRestrictedBlockInteraction(Material material) {
+            String materialName = material.name();
+            return materialName.endsWith("_SHELF") ||
+                    materialName.startsWith("POTTED_") ||
+                    material == Material.CHEST ||
+                    material == Material.TRAPPED_CHEST ||
+                    material == Material.ENDER_CHEST ||
+                    material == Material.BARREL ||
+                    material == Material.FLOWER_POT ||
+                    material == Material.DECORATED_POT;
         }
 
         private ContainmentAlignment alignmentOf(Player player) {
