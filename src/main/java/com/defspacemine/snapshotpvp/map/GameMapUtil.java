@@ -23,34 +23,48 @@ public class GameMapUtil {
                 min,
                 max);
 
-        BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
+        try (BlockArrayClipboard clipboard = new BlockArrayClipboard(region)) {
+            try (
+                    EditSession sourceSession = WorldEdit.getInstance()
+                            .getEditSessionFactory()
+                            .getEditSession(BukkitAdapter.adapt(sourceWorld), -1)
+            ) {
+                ForwardExtentCopy copy = new ForwardExtentCopy(
+                        sourceSession,
+                        region,
+                        clipboard,
+                        region.getMinimumPoint());
+                copy.setCopyingBiomes(true);
+                copy.setCopyingEntities(true);
+                Operations.complete(copy);
+            } catch (Exception exception) {
+                throw new IllegalStateException(
+                        "Could not copy map blocks and entities from " +
+                                sourceWorld.getName(),
+                        exception);
+            }
 
-        try (EditSession sourceSession = WorldEdit.getInstance().getEditSessionFactory()
-                .getEditSession(BukkitAdapter.adapt(sourceWorld), -1)) {
-            ForwardExtentCopy copy = new ForwardExtentCopy(
-                    sourceSession, region, clipboard, region.getMinimumPoint());
-            copy.setCopyingBiomes(true);
-            Operations.complete(copy);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+            try (
+                    EditSession destSession = WorldEdit.getInstance()
+                            .newEditSessionBuilder()
+                            .world(BukkitAdapter.adapt(destWorld))
+                            .build();
+                    ClipboardHolder holder = new ClipboardHolder(clipboard)
+            ) {
+                var pasteOp = holder.createPaste(destSession)
+                        .to(targetLoc)
+                        .copyBiomes(true)
+                        .copyEntities(true)
+                        .ignoreAirBlocks(false)
+                        .build();
 
-        try (EditSession destSession = WorldEdit.getInstance().newEditSessionBuilder()
-                .world(BukkitAdapter.adapt(destWorld))
-                .build()) {
-            ClipboardHolder holder = new ClipboardHolder(
-                    clipboard);
-
-            var pasteOp = holder.createPaste(destSession)
-                    .to(targetLoc)
-                    .copyBiomes(true)
-                    .ignoreAirBlocks(false)
-                    .build();
-
-            Operations.complete(pasteOp);
-            holder.close();
-        } catch (Exception e) {
-            e.printStackTrace();
+                Operations.complete(pasteOp);
+            } catch (Exception exception) {
+                throw new IllegalStateException(
+                        "Could not paste map blocks and entities into " +
+                                destWorld.getName(),
+                        exception);
+            }
         }
     }
 

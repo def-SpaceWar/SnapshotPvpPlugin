@@ -14,4 +14,7 @@ public interface ContainmentTaskContext {
 
     /** Completes this task and removes it from future assignments. */
     void complete();
+
+    /** Removes the given percentage of the configured elevator timer. */
+    void reduceElevatorTimerByPercent(double percentage);
 }

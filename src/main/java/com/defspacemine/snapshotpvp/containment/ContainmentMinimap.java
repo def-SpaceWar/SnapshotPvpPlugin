@@ -246,7 +246,7 @@ public final class ContainmentMinimap {
             for (int pixelZ = 0; pixelZ < MAP_PIXELS; pixelZ++) {
                 int worldZ =
                     map.getCenterZ() +
-                    (MAP_PIXELS / 2 - pixelZ) * blocksPerPixel;
+                    (pixelZ - MAP_PIXELS / 2) * blocksPerPixel;
                 for (int pixelX = 0; pixelX < MAP_PIXELS; pixelX++) {
                     int worldX =
                         map.getCenterX() +
@@ -430,7 +430,7 @@ public final class ContainmentMinimap {
                 (x - bounds.centerX()) / blocksPerPixel * 2
             );
             int cursorY = (int) Math.round(
-                (bounds.centerZ() - z) / blocksPerPixel * 2
+                (z - bounds.centerZ()) / blocksPerPixel * 2
             );
             if (
                 cursorX < -128 ||

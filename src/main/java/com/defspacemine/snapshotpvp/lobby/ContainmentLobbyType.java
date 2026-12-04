@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -29,6 +30,7 @@ import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.block.Block;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
@@ -106,6 +108,7 @@ import com.destroystokyo.paper.profile.ProfileProperty;
 import io.papermc.paper.chat.ChatRenderer;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -116,7 +119,8 @@ public final class ContainmentLobbyType extends LobbyType {
     public static final String PREFIX = "containment";
     private static final Map<UUID, ContainmentLobbyInstance> PLAYER_LOBBIES = new ConcurrentHashMap<>();
     private static final Map<String, ContainmentLobbyInstance> WORLD_LOBBIES = new ConcurrentHashMap<>();
-    private static final int ELEVATOR_TICKS = 5 * 60 * 20;
+    private static final int DEFAULT_GAME_DURATION_MINUTES = 8;
+    private static final int TICKS_PER_MINUTE = 60 * 20;
     private static final int BODY_DELAY_TICKS = 15 * 20;
     private static final int ROLE_ASSIGNMENT_DELAY_TICKS = 15 * 20;
     private static final int POST_MEETING_ABILITY_GRACE_TICKS = 15 * 20;
@@ -467,7 +471,9 @@ public final class ContainmentLobbyType extends LobbyType {
         private boolean managerShuttingDown;
         private boolean revealVotes;
         private int voteDurationSeconds = 30;
-        private int roundTicksRemaining = ELEVATOR_TICKS;
+        private int gameDurationMinutes = DEFAULT_GAME_DURATION_MINUTES;
+        private int roundTicksRemaining =
+                DEFAULT_GAME_DURATION_MINUTES * TICKS_PER_MINUTE;
         private int spreadTicksRemaining;
         private int meetingTicksRemaining;
         private int gameTick;
@@ -705,6 +711,34 @@ public final class ContainmentLobbyType extends LobbyType {
                         ChatColor.GRAY,
                         line,
                         score--);
+            }
+            Optional<ContainmentTaskManager.TaskInfo> taskInfo = taskManager == null
+                    ? Optional.empty()
+                    : taskManager.taskInfoFor(viewer.getUniqueId());
+            if (taskInfo.isPresent()) {
+                ContainmentTaskManager.TaskInfo task = taskInfo.get();
+                setContainmentScoreLine(
+                        objective,
+                        role.chatColor(),
+                        "   ",
+                        score--);
+                setContainmentScoreLine(
+                        objective,
+                        ChatColor.GOLD,
+                        "Your Task",
+                        score--);
+                setContainmentScoreLine(
+                        objective,
+                        ChatColor.YELLOW,
+                        task.name(),
+                        score--);
+                for (String line : task.description()) {
+                    setContainmentScoreLine(
+                            objective,
+                            ChatColor.GRAY,
+                            line,
+                            score--);
+                }
             }
             setContainmentScoreLine(
                     objective,
@@ -1050,6 +1084,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 return;
             if (isAliveParticipant(player) &&
                     event.getClickedBlock() != null &&
+                    !canInteractWithTask(player, event.getClickedBlock()) &&
                     (event.getClickedBlock().getType().name().endsWith("_SHELF") ||
                             event.getClickedBlock().getType() == Material.DECORATED_POT)) {
                 event.setCancelled(true);
@@ -1098,7 +1133,10 @@ public final class ContainmentLobbyType extends LobbyType {
                     }
                 }
             }
-            if (isAliveParticipant(player) && meeting)
+            if (isAliveParticipant(player) &&
+                    meeting &&
+                    (event.getClickedBlock() == null ||
+                            !canInteractWithTask(player, event.getClickedBlock())))
                 event.setCancelled(true);
         }
 
@@ -1138,7 +1176,8 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onArmorStandManipulate(
                 PlayerArmorStandManipulateEvent event) {
             Player player = event.getPlayer();
-            if (isAliveParticipant(player)) {
+            if (isAliveParticipant(player) &&
+                    !canInteractWithTask(player, event.getRightClicked())) {
                 event.setCancelled(true);
             }
         }
@@ -1233,6 +1272,7 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onEntityInteract(PlayerInteractEntityEvent event) {
             Player player = event.getPlayer();
             if (isAliveParticipant(player) &&
+                    !canInteractWithTask(player, event.getRightClicked()) &&
                     !(event.getRightClicked() instanceof Player) &&
                     !isBodyEntity(event.getRightClicked())) {
                 event.setCancelled(true);
@@ -1286,7 +1326,8 @@ public final class ContainmentLobbyType extends LobbyType {
             if (attacker != null &&
                     isMatchParticipant(attacker) &&
                     !(event.getEntity() instanceof Player) &&
-                    !isBodyEntity(event.getEntity())) {
+                    !isBodyEntity(event.getEntity()) &&
+                    !canInteractWithTask(attacker, event.getEntity())) {
                 event.setCancelled(true);
                 return;
             }
@@ -1354,6 +1395,18 @@ public final class ContainmentLobbyType extends LobbyType {
                     projectile.getShooter() instanceof Player player)
                 return player;
             return null;
+        }
+
+        private boolean canInteractWithTask(Player player, Block block) {
+            return taskManager != null &&
+                    isAliveParticipant(player) &&
+                    taskManager.canInteract(player, block);
+        }
+
+        private boolean canInteractWithTask(Player player, Entity entity) {
+            return taskManager != null &&
+                    isAliveParticipant(player) &&
+                    taskManager.canInteract(player, entity);
         }
 
         private ContainmentAlignment alignmentOf(Player player) {
@@ -1650,13 +1703,21 @@ public final class ContainmentLobbyType extends LobbyType {
             }
 
             Map<UUID, Integer> counts = new HashMap<>();
+            Map<UUID, List<UUID>> votesByTarget = new HashMap<>();
+            List<UUID> skippedVotes = new ArrayList<>();
             for (Map.Entry<UUID, UUID> entry : votes.entrySet()) {
                 UUID voterId = entry.getKey();
                 UUID targetId = entry.getValue();
-                if (targetId == null ||
-                        deadPlayers.contains(voterId) ||
-                        sterilizedPlayers.contains(voterId) ||
-                        !participants.contains(targetId) ||
+                if (deadPlayers.contains(voterId) ||
+                        sterilizedPlayers.contains(voterId))
+                    continue;
+                if (targetId == null) {
+                    if (participants.contains(voterId)) {
+                        skippedVotes.add(voterId);
+                    }
+                    continue;
+                }
+                if (!participants.contains(targetId) ||
                         deadPlayers.contains(targetId) ||
                         sterilizedPlayers.contains(targetId))
                     continue;
@@ -1664,22 +1725,12 @@ public final class ContainmentLobbyType extends LobbyType {
                         ? 2
                         : 1;
                 counts.merge(targetId, weight, Integer::sum);
+                votesByTarget.computeIfAbsent(
+                        targetId,
+                        ignored -> new ArrayList<>()).add(voterId);
             }
 
-            if (revealVotes) {
-                for (Map.Entry<UUID, UUID> vote : votes.entrySet()) {
-                    Player voter = Bukkit.getPlayer(vote.getKey());
-                    Player target = vote.getValue() == null
-                            ? null
-                            : Bukkit.getPlayer(vote.getValue());
-                    broadcast(
-                            Component.text(
-                                    (voter == null ? "Unknown" : voter.getName()) +
-                                            " voted for " +
-                                            (target == null ? "no one" : target.getName()),
-                                    NamedTextColor.GRAY));
-                }
-            }
+            broadcastVoteResults(votesByTarget, skippedVotes);
 
             UUID sterilized = uniqueHighestVote(counts);
             if (sterilized == null) {
@@ -1704,6 +1755,79 @@ public final class ContainmentLobbyType extends LobbyType {
             map.openMeetingRoom(mapWorld);
             applyPostMeetingAbilityGrace();
             checkWinConditions();
+        }
+
+        private void broadcastVoteResults(
+                Map<UUID, List<UUID>> votesByTarget,
+                List<UUID> skippedVotes) {
+            List<UUID> targets = new ArrayList<>(votesByTarget.keySet());
+            targets.sort(Comparator.comparing(
+                    this::playerName,
+                    String.CASE_INSENSITIVE_ORDER));
+            for (UUID targetId : targets) {
+                List<UUID> voters = votesByTarget.get(targetId);
+                voters.sort(Comparator.comparing(
+                        this::playerName,
+                        String.CASE_INSENSITIVE_ORDER));
+                TextComponent.Builder result = Component.text()
+                        .append(playerNameComponent(targetId))
+                        .append(Component.text(": ", NamedTextColor.GRAY));
+                if (revealVotes) {
+                    appendVoterNames(result, voters);
+                } else {
+                    result.append(Component.text(
+                            voters.size() + " " +
+                                    (voters.size() == 1 ? "player" : "players"),
+                            NamedTextColor.GRAY));
+                }
+                broadcast(result.build());
+            }
+
+            if (!skippedVotes.isEmpty()) {
+                skippedVotes.sort(Comparator.comparing(
+                        this::playerName,
+                        String.CASE_INSENSITIVE_ORDER));
+                TextComponent.Builder result = Component.text()
+                        .append(Component.text("skip", NamedTextColor.GRAY))
+                        .append(Component.text(": ", NamedTextColor.GRAY));
+                if (revealVotes) {
+                    appendVoterNames(result, skippedVotes);
+                } else {
+                    result.append(Component.text(
+                            skippedVotes.size() + " " +
+                                    (skippedVotes.size() == 1 ? "player" : "players"),
+                            NamedTextColor.GRAY));
+                }
+                broadcast(result.build());
+            }
+        }
+
+        private void appendVoterNames(
+                TextComponent.Builder result,
+                List<UUID> voterIds) {
+            for (int i = 0; i < voterIds.size(); i++) {
+                if (i > 0) {
+                    result.append(Component.text(", ", NamedTextColor.GRAY));
+                }
+                result.append(playerNameComponent(voterIds.get(i)));
+            }
+        }
+
+        private Component playerNameComponent(UUID playerId) {
+            String name = playerName(playerId);
+            DyeColor color = playerColors.get(playerId);
+            return color == null
+                    ? Component.text(name, NamedTextColor.GRAY)
+                    : Component.text(name, colorFor(color));
+        }
+
+        private String playerName(UUID playerId) {
+            Player player = Bukkit.getPlayer(playerId);
+            if (player != null) {
+                return player.getName();
+            }
+            String name = Bukkit.getOfflinePlayer(playerId).getName();
+            return name == null ? "Unknown" : name;
         }
 
         private void applyPostMeetingAbilityGrace() {
@@ -1742,10 +1866,16 @@ public final class ContainmentLobbyType extends LobbyType {
                 taskManager.fail(playerId);
             lockPlayer(player);
             updateFactionGlows();
+            Component sterilizedName = revealVotes
+                    ? playerNameComponent(playerId)
+                    : Component.text(player.getName(), NamedTextColor.RED);
             broadcast(
-                    Component.text(
-                            player.getName() + " has been sterilized.",
-                            NamedTextColor.RED));
+                    Component.text()
+                            .append(sterilizedName)
+                            .append(Component.text(
+                                    " was sterilized.",
+                                    NamedTextColor.RED))
+                            .build());
         }
 
         private void setNameTagsVisible(boolean visible) {
@@ -1972,6 +2102,14 @@ public final class ContainmentLobbyType extends LobbyType {
                     "Vote visibility",
                     (revealVotes ? "Shown after voting" : "Hidden by default") +
                             (readOnly ? "" : " - click to toggle"));
+            setMenuItem(
+                    menu.inventory,
+                    42,
+                    Material.CLOCK,
+                    "Game duration",
+                    gameDurationMinutes +
+                            " minutes" +
+                            (readOnly ? "" : " - click to cycle"));
             if (!readOnly) {
                 setMenuItem(
                         menu.inventory,
@@ -2017,10 +2155,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     break;
                 ItemStack head = new ItemStack(Material.PLAYER_HEAD);
                 ItemMeta meta = head.getItemMeta();
-                meta.displayName(
-                        Component.text(
-                                playerLabel(candidate),
-                                NamedTextColor.WHITE));
+                meta.displayName(playerLabel(candidate));
                 if (meta instanceof org.bukkit.inventory.meta.SkullMeta skullMeta) {
                     skullMeta.setOwnerProfile(candidate.getPlayerProfile());
                 }
@@ -2049,17 +2184,20 @@ public final class ContainmentLobbyType extends LobbyType {
             voter.openInventory(menu.inventory);
         }
 
-        private String playerLabel(Player player) {
-            return "[" +
-                    playerColorNames.getOrDefault(
-                            player.getUniqueId(),
-                            "unknown")
-                    +
-                    "] " +
-                    player.getName();
+        private Component playerLabel(Player player) {
+            DyeColor color = playerColors.get(player.getUniqueId());
+            if (color == null) {
+                return Component.text(
+                        "[unknown] " + player.getName(),
+                        NamedTextColor.WHITE);
+            }
+            return Component.text(
+                            "[" + color.name().toLowerCase().replace('_', ' ') + "] ",
+                            colorFor(color))
+                    .append(Component.text(player.getName(), colorFor(color)));
         }
 
-        private final Map<UUID, String> playerColorNames = new HashMap<>();
+        private final Map<UUID, DyeColor> playerColors = new HashMap<>();
 
         @EventHandler
         public void onMenuClick(InventoryClickEvent event) {
@@ -2198,6 +2336,16 @@ public final class ContainmentLobbyType extends LobbyType {
                 };
             } else if (slot == 41) {
                 revealVotes = !revealVotes;
+            } else if (slot == 42) {
+                gameDurationMinutes = switch (gameDurationMinutes) {
+                    case 6 -> 8;
+                    case 8 -> 10;
+                    case 10 -> 12;
+                    case 12 -> 6;
+                    default -> throw new IllegalStateException(
+                            "Invalid Containment game duration: " +
+                                    gameDurationMinutes);
+                };
             } else if (slot == 49) {
                 player.closeInventory();
                 startGame(player);
@@ -2337,7 +2485,19 @@ public final class ContainmentLobbyType extends LobbyType {
                         plugin,
                         mapWorld,
                         map.bounds(),
-                        map.taskPools());
+                        map.taskPools(),
+                        () -> ThreadLocalRandom.current().nextInt(
+                                ContainmentTaskManager.MIN_ASSIGNMENT_INTERVAL_TICKS,
+                                ContainmentTaskManager.MAX_ASSIGNMENT_INTERVAL_TICKS + 1),
+                        percentage -> {
+                            int ticksToRemove = (int) Math.round(
+                                    gameDurationMinutes *
+                                            TICKS_PER_MINUTE *
+                                            percentage);
+                            roundTicksRemaining = Math.max(
+                                    0,
+                                    roundTicksRemaining - ticksToRemove);
+                        });
             } catch (IllegalArgumentException exception) {
                 plugin.getLogger().severe(
                         "Could not configure Containment tasks for " +
@@ -2375,7 +2535,7 @@ public final class ContainmentLobbyType extends LobbyType {
             suspiciousTrail.clear();
             meetingReturnLocations.clear();
             gameTick = 0;
-            roundTicksRemaining = ELEVATOR_TICKS;
+            roundTicksRemaining = gameDurationMinutes * TICKS_PER_MINUTE;
             meeting = false;
             rolesAssigned = false;
             started = true;
@@ -2691,7 +2851,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 Player player = players.get(i);
                 DyeColor dye = colors.get(i % colors.size());
                 String colorName = dye.name().toLowerCase().replace('_', ' ');
-                playerColorNames.put(player.getUniqueId(), colorName);
+                playerColors.put(player.getUniqueId(), dye);
                 String teamName = "ct" + player
                         .getUniqueId()
                         .toString()
@@ -2711,6 +2871,7 @@ public final class ContainmentLobbyType extends LobbyType {
                         Component.text(
                                 "[" + colorName + "] ",
                                 colorFor(dye)));
+                nameTeam.color(colorFor(dye));
                 nameTeam.setOption(
                         Option.NAME_TAG_VISIBILITY,
                         OptionStatus.NEVER);
@@ -2721,6 +2882,7 @@ public final class ContainmentLobbyType extends LobbyType {
                                 "[" +
                                 colorName +
                                 "] " +
+                                legacyColorFor(dye) +
                                 player.getName());
                 ItemStack[] armor = player.getInventory().getArmorContents();
                 Material[] leatherPieces = {
@@ -3307,7 +3469,12 @@ public final class ContainmentLobbyType extends LobbyType {
                 return;
             }
             elevatorBar.setProgress(
-                    Math.max(0, Math.min(1, (double) roundTicksRemaining / ELEVATOR_TICKS)));
+                    Math.max(
+                            0,
+                            Math.min(
+                                    1,
+                                    (double) roundTicksRemaining /
+                                            (gameDurationMinutes * TICKS_PER_MINUTE))));
             int seconds = Math.max(0, roundTicksRemaining / 20);
             elevatorBar.setTitle(
                     String.format(
@@ -3479,7 +3646,7 @@ public final class ContainmentLobbyType extends LobbyType {
             lastTrailLocations.clear();
             suspiciousTrail.clear();
             meetingReturnLocations.clear();
-            playerColorNames.clear();
+            playerColors.clear();
             originalGameModes.clear();
             originalHealth.clear();
             originalFoodLevels.clear();

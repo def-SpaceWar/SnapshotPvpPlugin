@@ -6,9 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -38,6 +40,17 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     @Override
     public ContainmentMapBounds bounds() {
         return new ContainmentMapBounds(WORLD_MIN, WORLD_MAX);
+    }
+
+    @Override
+    public Map<
+        ContainmentTaskPool,
+        List<Supplier<? extends ContainmentTask>>
+    > taskPools() {
+        return Map.of(
+            ContainmentTaskPool.forAlignment(ContainmentAlignment.SCIENTIST),
+            List.of(FlyingPigsTask::new)
+        );
     }
 
     @Override

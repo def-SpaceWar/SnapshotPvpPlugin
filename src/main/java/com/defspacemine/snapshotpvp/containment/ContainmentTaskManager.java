@@ -13,11 +13,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.DoubleConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.Plugin;
@@ -29,6 +32,7 @@ public final class ContainmentTaskManager {
     private final Plugin plugin;
     private final World mapWorld;
     private final IntSupplier assignmentIntervalTicks;
+    private final DoubleConsumer elevatorTimerReduction;
     private final Map<ContainmentTaskPool, List<TaskEntry>> availableTasks =
         new LinkedHashMap<>();
     private final Map<UUID, ActiveAssignment> assignments = new LinkedHashMap<>();
@@ -55,7 +59,8 @@ public final class ContainmentTaskManager {
                 ThreadLocalRandom.current().nextInt(
                     MIN_ASSIGNMENT_INTERVAL_TICKS,
                     MAX_ASSIGNMENT_INTERVAL_TICKS + 1
-                )
+                ),
+            ignored -> {}
         );
     }
 
@@ -66,10 +71,31 @@ public final class ContainmentTaskManager {
         Map<ContainmentTaskPool, List<Supplier<? extends ContainmentTask>>> taskPools,
         IntSupplier assignmentIntervalTicks
     ) {
+        this(
+            plugin,
+            mapWorld,
+            bounds,
+            taskPools,
+            assignmentIntervalTicks,
+            ignored -> {}
+        );
+    }
+
+    public ContainmentTaskManager(
+        Plugin plugin,
+        World mapWorld,
+        ContainmentMapBounds bounds,
+        Map<ContainmentTaskPool, List<Supplier<? extends ContainmentTask>>> taskPools,
+        IntSupplier assignmentIntervalTicks,
+        DoubleConsumer elevatorTimerReduction
+    ) {
         this.plugin = Objects.requireNonNull(plugin);
         this.mapWorld = Objects.requireNonNull(mapWorld);
         this.assignmentIntervalTicks = Objects.requireNonNull(
             assignmentIntervalTicks
+        );
+        this.elevatorTimerReduction = Objects.requireNonNull(
+            elevatorTimerReduction
         );
         Objects.requireNonNull(bounds);
         Objects.requireNonNull(taskPools);
@@ -117,6 +143,14 @@ public final class ContainmentTaskManager {
         Map<UUID, ContainmentRole> roles
     ) {
         if (!started || destroyed) return;
+        for (ActiveAssignment assignment : List.copyOf(assignments.values())) {
+            if (assignment.active) {
+                assignment.entry.task.onTick(
+                    assignment.player,
+                    assignment.context
+                );
+            }
+        }
         if (ticksUntilAssignment < 0) return;
         if (ticksUntilAssignment > 0) {
             ticksUntilAssignment--;
@@ -142,6 +176,31 @@ public final class ContainmentTaskManager {
         return assignment == null
             ? Optional.empty()
             : Optional.of(assignment.entry.task.coordinates());
+    }
+
+    public Optional<TaskInfo> taskInfoFor(UUID playerId) {
+        ActiveAssignment assignment = assignments.get(playerId);
+        if (assignment == null || !assignment.active) return Optional.empty();
+        return Optional.of(
+            new TaskInfo(
+                assignment.entry.task.name(),
+                assignment.entry.task.description()
+            )
+        );
+    }
+
+    public boolean canInteract(Player player, Block block) {
+        ActiveAssignment assignment = assignments.get(player.getUniqueId());
+        return assignment != null &&
+            assignment.active &&
+            assignment.entry.task.canInteract(block);
+    }
+
+    public boolean canInteract(Player player, Entity entity) {
+        ActiveAssignment assignment = assignments.get(player.getUniqueId());
+        return assignment != null &&
+            assignment.active &&
+            assignment.entry.task.canInteract(entity);
     }
 
     public void fail(UUID playerId) {
@@ -270,7 +329,10 @@ public final class ContainmentTaskManager {
             assignment
         );
         try {
-            assignment.entry.task.onComplete(assignment.player);
+            assignment.entry.task.onComplete(
+                assignment.player,
+                assignment.context
+            );
         } finally {
             HandlerList.unregisterAll(assignment.entry.task);
             managedTasks.remove(assignment.entry.task);
@@ -318,6 +380,20 @@ public final class ContainmentTaskManager {
             public void complete() {
                 ContainmentTaskManager.this.complete(ActiveAssignment.this);
             }
+
+            @Override
+            public void reduceElevatorTimerByPercent(double percentage) {
+                if (
+                    !Double.isFinite(percentage) ||
+                    percentage < 0 ||
+                    percentage > 1
+                ) {
+                    throw new IllegalArgumentException(
+                        "Elevator timer reduction percentage must be between 0 and 1"
+                    );
+                }
+                elevatorTimerReduction.accept(percentage);
+            }
         };
         private boolean active = true;
 
@@ -330,4 +406,11 @@ public final class ContainmentTaskManager {
     private record TaskEntry(ContainmentTaskPool pool, ContainmentTask task) {}
 
     private record Candidate(Player player, List<TaskEntry> availableTasks) {}
+
+    public record TaskInfo(String name, List<String> description) {
+        public TaskInfo {
+            Objects.requireNonNull(name);
+            description = List.copyOf(description);
+        }
+    }
 }
