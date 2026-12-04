@@ -399,6 +399,18 @@ public final class ContainmentLobbyType extends LobbyType {
         return lobby.forceHost(player);
     }
 
+    public static boolean forceTask(Player player, String taskName) {
+        ContainmentLobbyInstance lobby = getLobbyForPlayer(player);
+        if (lobby == null) {
+            player.sendMessage(
+                    Component.text(
+                            "You must be in a Containment lobby to use this command.",
+                            NamedTextColor.RED));
+            return false;
+        }
+        return lobby.forceTask(player, taskName);
+    }
+
     @Override
     public String getPrefix() {
         return PREFIX;
@@ -2432,6 +2444,50 @@ public final class ContainmentLobbyType extends LobbyType {
                     Component.text(
                             "You are now the Containment host for this lobby.",
                             NamedTextColor.GOLD));
+            return true;
+        }
+
+        private boolean forceTask(Player player, String taskName) {
+            if (
+                    !started ||
+                    !rolesAssigned ||
+                    meeting ||
+                    !isAliveParticipant(player) ||
+                    taskManager == null) {
+                player.sendMessage(
+                        Component.text(
+                                "You must be alive in an active Containment round to force a task.",
+                                NamedTextColor.RED));
+                return false;
+            }
+
+            switch (taskManager.forceAssign(player, taskName)) {
+                case ASSIGNED -> player.sendMessage(
+                        Component.text(
+                                "Assigned task: " + taskName,
+                                NamedTextColor.GREEN));
+                case PLAYER_ALREADY_HAS_TASK -> {
+                    player.sendMessage(
+                            Component.text(
+                                    "You already have an active task.",
+                                    NamedTextColor.RED));
+                    return false;
+                }
+                case TASK_UNAVAILABLE -> {
+                    player.sendMessage(
+                            Component.text(
+                                    "That task is unavailable because it is already assigned, completed, or unknown.",
+                                    NamedTextColor.RED));
+                    return false;
+                }
+                case PLAYER_NOT_IN_MAP, NOT_RUNNING -> {
+                    player.sendMessage(
+                            Component.text(
+                                    "The task manager is not active for this map.",
+                                    NamedTextColor.RED));
+                    return false;
+                }
+            }
             return true;
         }
 

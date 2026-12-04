@@ -384,6 +384,41 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
                                     return 0;
                                 })
                         )
+                        .then(
+                            Commands.literal("task")
+                                .requires(source ->
+                                    source.getExecutor() instanceof Player player &&
+                                    player.isOp()
+                                )
+                                .then(
+                                    Commands.argument(
+                                        "task",
+                                        StringArgumentType.greedyString()
+                                    ).executes(ctx -> {
+                                        CommandSender sender = ctx
+                                            .getSource()
+                                            .getSender();
+                                        if (!(sender instanceof Player player)) {
+                                            sender.sendMessage(
+                                                Component.text(
+                                                    "Only players can use this command.",
+                                                    NamedTextColor.RED
+                                                )
+                                            );
+                                            return 0;
+                                        }
+                                        return ContainmentLobbyType.forceTask(
+                                                player,
+                                                StringArgumentType.getString(
+                                                    ctx,
+                                                    "task"
+                                                )
+                                            )
+                                            ? Command.SINGLE_SUCCESS
+                                            : 0;
+                                    })
+                                )
+                        )
                         .build()
                 );
 

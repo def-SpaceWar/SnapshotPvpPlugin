@@ -49,7 +49,10 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     > taskPools() {
         return Map.of(
             ContainmentTaskPool.forAlignment(ContainmentAlignment.SCIENTIST),
-            List.of(FlyingPigsTask::new)
+            List.of(
+                FlyingPigsTask::new,
+                AIResearchTrainingTask::new
+            )
         );
     }
 

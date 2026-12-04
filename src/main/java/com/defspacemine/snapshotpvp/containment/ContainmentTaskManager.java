@@ -18,6 +18,7 @@ import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
@@ -203,6 +204,33 @@ public final class ContainmentTaskManager {
             assignment.entry.task.canInteract(entity);
     }
 
+    public ForceAssignmentResult forceAssign(
+        Player player,
+        String taskName
+    ) {
+        if (destroyed || !started) return ForceAssignmentResult.NOT_RUNNING;
+        if (!player.getWorld().equals(mapWorld)) {
+            return ForceAssignmentResult.PLAYER_NOT_IN_MAP;
+        }
+        if (assignments.containsKey(player.getUniqueId())) {
+            return ForceAssignmentResult.PLAYER_ALREADY_HAS_TASK;
+        }
+
+        TaskEntry entry = availableTasks
+            .values()
+            .stream()
+            .flatMap(Collection::stream)
+            .filter(task ->
+                task.task.name().equalsIgnoreCase(taskName.trim())
+            )
+            .findFirst()
+            .orElse(null);
+        if (entry == null) return ForceAssignmentResult.TASK_UNAVAILABLE;
+
+        assignTask(player, entry);
+        return ForceAssignmentResult.ASSIGNED;
+    }
+
     public void fail(UUID playerId) {
         ActiveAssignment assignment = assignments.get(playerId);
         if (assignment != null) fail(assignment);
@@ -271,22 +299,26 @@ public final class ContainmentTaskManager {
                 candidate.availableTasks.size()
             )
         );
+        assignTask(candidate.player, entry);
+    }
+
+    private void assignTask(Player player, TaskEntry entry) {
         availableTasks.get(entry.pool).remove(entry);
 
         ActiveAssignment assignment = new ActiveAssignment(
-            candidate.player,
+            player,
             entry
         );
-        assignments.put(candidate.player.getUniqueId(), assignment);
+        assignments.put(player.getUniqueId(), assignment);
         Bukkit.getPluginManager().registerEvents(entry.task, plugin);
         try {
-            entry.task.onAssigned(candidate.player, assignment.context);
+            entry.task.onAssigned(player, assignment.context);
         } catch (RuntimeException | Error failure) {
-            assignments.remove(candidate.player.getUniqueId(), assignment);
+            assignments.remove(player.getUniqueId(), assignment);
             HandlerList.unregisterAll(entry.task);
             managedTasks.remove(entry.task);
             try {
-                entry.task.onFailed(candidate.player);
+                entry.task.onFailed(player);
             } catch (RuntimeException | Error resetFailure) {
                 failure.addSuppressed(resetFailure);
             }
@@ -333,6 +365,7 @@ public final class ContainmentTaskManager {
                 assignment.player,
                 assignment.context
             );
+            playCompletionSound(assignment.entry.pool);
         } finally {
             HandlerList.unregisterAll(assignment.entry.task);
             managedTasks.remove(assignment.entry.task);
@@ -345,6 +378,18 @@ public final class ContainmentTaskManager {
         return availableTasks.values().stream().anyMatch(tasks ->
             !tasks.isEmpty()
         );
+    }
+
+    private void playCompletionSound(ContainmentTaskPool pool) {
+        ContainmentAlignment alignment = pool.alignment() == null
+            ? pool.role().alignment()
+            : pool.alignment();
+        Sound sound = alignment == ContainmentAlignment.INFECTED
+            ? Sound.ENTITY_WARDEN_HEARTBEAT
+            : Sound.UI_TOAST_CHALLENGE_COMPLETE;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            player.playSound(player.getLocation(), sound, 1.0f, 1.0f);
+        }
     }
 
     private void scheduleNextAssignment() {
@@ -406,6 +451,14 @@ public final class ContainmentTaskManager {
     private record TaskEntry(ContainmentTaskPool pool, ContainmentTask task) {}
 
     private record Candidate(Player player, List<TaskEntry> availableTasks) {}
+
+    public enum ForceAssignmentResult {
+        ASSIGNED,
+        NOT_RUNNING,
+        PLAYER_NOT_IN_MAP,
+        PLAYER_ALREADY_HAS_TASK,
+        TASK_UNAVAILABLE,
+    }
 
     public record TaskInfo(String name, List<String> description) {
         public TaskInfo {
