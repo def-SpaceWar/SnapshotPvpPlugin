@@ -22,6 +22,9 @@ import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -264,9 +267,10 @@ public final class ContainmentTaskManager {
     public void destroy() {
         if (destroyed) return;
         destroyed = true;
-        assignments.values().forEach(assignment ->
-            assignment.active = false
-        );
+        assignments.values().forEach(assignment -> {
+            assignment.active = false;
+            assignment.taskBossBar.removeAll();
+        });
         assignments.clear();
         for (ContainmentTask task : List.copyOf(managedTasks)) {
             try {
@@ -338,8 +342,15 @@ public final class ContainmentTaskManager {
         Bukkit.getPluginManager().registerEvents(entry.task, plugin);
         try {
             entry.task.onAssigned(player, assignment.context);
+            player.playSound(
+                player.getLocation(),
+                Sound.BLOCK_NOTE_BLOCK_PLING,
+                0.5f,
+                1.4f
+            );
         } catch (RuntimeException | Error failure) {
             assignments.remove(player.getUniqueId(), assignment);
+            assignment.taskBossBar.removeAll();
             HandlerList.unregisterAll(entry.task);
             managedTasks.remove(entry.task);
             try {
@@ -368,6 +379,7 @@ public final class ContainmentTaskManager {
             assignment.entry.task.onFailed(assignment.player);
             resetSuccessfully = true;
         } finally {
+            assignment.taskBossBar.removeAll();
             HandlerList.unregisterAll(assignment.entry.task);
             if (resetSuccessfully) {
                 availableTasks
@@ -392,6 +404,7 @@ public final class ContainmentTaskManager {
             );
             playCompletionSound(assignment.entry.pool);
         } finally {
+            assignment.taskBossBar.removeAll();
             HandlerList.unregisterAll(assignment.entry.task);
             managedTasks.remove(assignment.entry.task);
             if (hasAvailableTasks()) scheduleNextAssignment();
@@ -406,15 +419,27 @@ public final class ContainmentTaskManager {
     }
 
     private void playCompletionSound(ContainmentTaskPool pool) {
-        ContainmentAlignment alignment = pool.alignment() == null
-            ? pool.role().alignment()
-            : pool.alignment();
+        ContainmentAlignment alignment = alignmentOf(pool);
         Sound sound = alignment == ContainmentAlignment.INFECTED
             ? Sound.ENTITY_WARDEN_HEARTBEAT
             : Sound.UI_TOAST_CHALLENGE_COMPLETE;
         for (Player player : Bukkit.getOnlinePlayers()) {
             player.playSound(player.getLocation(), sound, 1.0f, 1.0f);
         }
+    }
+
+    private ContainmentAlignment alignmentOf(ContainmentTaskPool pool) {
+        return pool.alignment() == null
+            ? pool.role().alignment()
+            : pool.alignment();
+    }
+
+    private BarColor bossBarColor(ContainmentTaskPool pool) {
+        return switch (alignmentOf(pool)) {
+            case SCIENTIST -> BarColor.GREEN;
+            case INFECTED -> BarColor.RED;
+            case THIRD_PARTY -> BarColor.PURPLE;
+        };
     }
 
     private void scheduleNextAssignment() {
@@ -430,6 +455,7 @@ public final class ContainmentTaskManager {
     private final class ActiveAssignment {
         private final Player player;
         private final TaskEntry entry;
+        private final BossBar taskBossBar;
         private final ContainmentTaskContext context = new ContainmentTaskContext() {
             @Override
             public Player player() {
@@ -470,6 +496,12 @@ public final class ContainmentTaskManager {
         private ActiveAssignment(Player player, TaskEntry entry) {
             this.player = player;
             this.entry = entry;
+            taskBossBar = Bukkit.createBossBar(
+                entry.task.name(),
+                bossBarColor(entry.pool),
+                BarStyle.SOLID
+            );
+            taskBossBar.addPlayer(player);
         }
     }
 

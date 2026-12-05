@@ -434,7 +434,8 @@ public final class ContainmentLobbyType extends LobbyType {
 
         private final JavaPlugin plugin = SnapshotPvpPlugin.instance;
         private final World world;
-        private final World mapWorld;
+        private final String mapWorldName;
+        private World mapWorld;
         private final UUID lobbyId;
         private final PerViewerGlowPacketSender glowPacketSender = new PerViewerGlowPacketSender(plugin);
         private final ContainmentMap map = new LaboratoryContainmentMap();
@@ -501,24 +502,25 @@ public final class ContainmentLobbyType extends LobbyType {
         private ContainmentLobbyInstance(World world) {
             this.world = world;
             this.lobbyId = world.getUID();
-            this.mapWorld = loadMapWorld(world.getName() + "_map");
+            this.mapWorldName = world.getName() + "_map";
+            this.mapWorld = loadMapWorld(mapWorldName);
             enabledRoles.remove(ContainmentRole.SCIENTIST);
             requestedCounts.put(ContainmentAlignment.INFECTED, 1);
             requestedCounts.put(ContainmentAlignment.THIRD_PARTY, 0);
 
             WORLD_LOBBIES.put(world.getName(), this);
-            WORLD_LOBBIES.put(mapWorld.getName(), this);
+            WORLD_LOBBIES.put(mapWorldName, this);
             GlobalTablistManager.registerTablistHandler(
                     world.getName(),
                     this::updateTablist);
             GlobalTablistManager.registerTablistHandler(
-                    mapWorld.getName(),
+                    mapWorldName,
                     this::updateTablist);
             GlobalScoreboardManager.registerBoardHandler(
                     world.getName(),
                     this::updateContainmentScoreboard);
             GlobalScoreboardManager.registerBoardHandler(
-                    mapWorld.getName(),
+                    mapWorldName,
                     this::updateContainmentScoreboard);
             SnapshotPvpPlugin.pluginManager.registerEvents(this, plugin);
         }
@@ -550,8 +552,10 @@ public final class ContainmentLobbyType extends LobbyType {
             for (Player player : world.getPlayers()) {
                 lobbyPlayers.put(player.getUniqueId(), player);
             }
-            for (Player player : mapWorld.getPlayers()) {
-                lobbyPlayers.put(player.getUniqueId(), player);
+            if (mapWorld != null) {
+                for (Player player : mapWorld.getPlayers()) {
+                    lobbyPlayers.put(player.getUniqueId(), player);
+                }
             }
             return new ArrayList<>(lobbyPlayers.values());
         }
@@ -1921,19 +1925,22 @@ public final class ContainmentLobbyType extends LobbyType {
             endGame(null, false);
             destroyTaskManager();
             clearCopiedMap();
-            if (minimap != null)
+            if (minimap != null) {
                 minimap.destroy();
+                minimap = null;
+            }
             GlobalTablistManager.removeTablistHandler(world.getName());
-            GlobalTablistManager.removeTablistHandler(mapWorld.getName());
+            GlobalTablistManager.removeTablistHandler(mapWorldName);
             GlobalScoreboardManager.removeBoardHandler(world.getName());
-            GlobalScoreboardManager.removeBoardHandler(mapWorld.getName());
+            GlobalScoreboardManager.removeBoardHandler(mapWorldName);
             WORLD_LOBBIES.remove(world.getName(), this);
-            WORLD_LOBBIES.remove(mapWorld.getName(), this);
+            WORLD_LOBBIES.remove(mapWorldName, this);
             for (Player player : getPlayers()) {
                 PLAYER_LOBBIES.remove(player.getUniqueId(), this);
                 restoreLobbyPlayerVisibility(player);
             }
             updateLobbyTabVisibility();
+            unloadMapWorld();
             org.bukkit.event.HandlerList.unregisterAll(this);
         }
 
@@ -2527,6 +2534,23 @@ public final class ContainmentLobbyType extends LobbyType {
                                 "Enable at least one Infected role and set the Infected count above zero.",
                                 NamedTextColor.RED));
                 return;
+            }
+
+            if (mapWorld == null) {
+                try {
+                    mapWorld = loadMapWorld(mapWorldName);
+                } catch (IllegalStateException exception) {
+                    plugin.getLogger().severe(
+                            "Could not reload Containment map world " +
+                                    mapWorldName +
+                                    ": " +
+                                    exception.getMessage());
+                    host.sendMessage(
+                            Component.text(
+                                    "Containment could not start because its map world is unavailable.",
+                                    NamedTextColor.RED));
+                    return;
+                }
             }
 
             try {
@@ -3749,9 +3773,15 @@ public final class ContainmentLobbyType extends LobbyType {
             originallyHiddenFrom.clear();
             nameTeams.clear();
             previousTeams.clear();
+            if (minimap != null) {
+                minimap.destroy();
+                minimap = null;
+            }
+            unloadMapWorld();
         }
 
         private void clearCopiedMap() {
+            if (mapWorld == null) return;
             for (Player player : mapWorld.getPlayers()) {
                 if (!player.teleport(world.getSpawnLocation())) {
                     plugin.getLogger().warning(
@@ -3765,6 +3795,18 @@ public final class ContainmentLobbyType extends LobbyType {
                     entity.remove();
             }
             mapCopied = false;
+        }
+
+        private void unloadMapWorld() {
+            if (mapWorld == null) return;
+            if (!Bukkit.unloadWorld(mapWorld, true)) {
+                plugin.getLogger().severe(
+                        "Could not unload Containment map world " +
+                                mapWorldName +
+                                "; it will remain loaded.");
+                return;
+            }
+            mapWorld = null;
         }
 
         private Optional<BlockVector3> taskCoordinatesFor(UUID playerId) {
