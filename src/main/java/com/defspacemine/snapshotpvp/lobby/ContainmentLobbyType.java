@@ -3368,9 +3368,9 @@ public final class ContainmentLobbyType extends LobbyType {
                             cloneItems(doppelganger.getInventory().getArmorContents()),
                             cloneItem(doppelganger.getInventory().getItemInOffHand()),
                             gameTick + DOPPELGANGER_ABILITY_DURATION_TICKS));
-            PlayerProfile copiedProfile = doppelganger
-                    .getPlayerProfile()
-                    .clone();
+            PlayerProfile copiedProfile = Bukkit.createProfileExact(
+                    doppelganger.getUniqueId(),
+                    target.getName());
             copiedProfile.removeProperty("textures");
             for (ProfileProperty property : target
                     .getPlayerProfile()
@@ -4030,20 +4030,26 @@ public final class ContainmentLobbyType extends LobbyType {
             if (player.getGameMode() == GameMode.SPECTATOR) {
                 player.setSpectatorTarget(null);
             }
+            PlayerProfile originalProfile = originalProfiles.get(id);
+            String originalName = originalProfile == null
+                            ? player.getName()
+                            : originalProfile.getName();
+            if (originalName == null)
+                originalName = player.getName();
             Team nameTeam = nameTeams.remove(id);
             if (nameTeam != null) {
-                nameTeam.removeEntry(player.getName());
+                nameTeam.removeEntry(originalName);
                 if (nameTeam.getEntries().isEmpty())
                     nameTeam.unregister();
             }
             Team oldTeam = previousTeams.remove(id);
             if (oldTeam != null && oldTeam.getName() != null) {
-                oldTeam.addEntry(player.getName());
+                oldTeam.addEntry(originalName);
             }
             if (hasMatchSnapshot) {
                 setPlayerProfileAndRefresh(
                         player,
-                        originalProfiles.get(id).clone());
+                        originalProfile.clone());
                 Set<UUID> hiddenFrom = originallyHiddenFrom.getOrDefault(
                         id,
                         Set.of());

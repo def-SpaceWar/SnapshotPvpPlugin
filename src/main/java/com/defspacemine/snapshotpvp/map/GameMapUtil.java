@@ -11,9 +11,11 @@ import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
+import com.sk89q.worldedit.function.entity.ExtentEntityCopy;
 import com.sk89q.worldedit.function.operation.ForwardExtentCopy;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.transform.Identity;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.session.ClipboardHolder;
@@ -23,10 +25,12 @@ public class GameMapUtil {
     public static void cloneMap(
             World sourceWorld, BlockVector3 min, BlockVector3 max,
             World destWorld, BlockVector3 targetLoc) {
+        boolean sameWorld = sourceWorld.equals(destWorld);
         List<EntitySnapshot> entities = copyableEntities(
                 sourceWorld,
                 min,
-                max);
+                max,
+                sameWorld);
         CuboidRegion region = new CuboidRegion(
                 BukkitAdapter.adapt(sourceWorld),
                 min,
@@ -78,16 +82,19 @@ public class GameMapUtil {
 
         copyEntities(
                 entities,
+                sourceWorld,
                 min,
                 destWorld,
                 targetLoc,
-                targetLoc.add(max.subtract(min)));
+                targetLoc.add(max.subtract(min)),
+                sameWorld);
     }
 
     private static List<EntitySnapshot> copyableEntities(
             World world,
             BlockVector3 min,
-            BlockVector3 max) {
+            BlockVector3 max,
+            boolean copyEntitiesBeforePaste) {
         loadRegionChunks(world, min, max);
         List<EntitySnapshot> entities = new ArrayList<>();
         for (Entity entity : world.getEntities()) {
@@ -96,7 +103,8 @@ public class GameMapUtil {
             if (!contains(min, max, location)) continue;
             entities.add(
                     new EntitySnapshot(
-                            entity.copy(),
+                            entity,
+                            copyEntitiesBeforePaste ? entity.copy() : null,
                             location.clone()));
         }
         return entities;
@@ -104,10 +112,12 @@ public class GameMapUtil {
 
     private static void copyEntities(
             List<EntitySnapshot> entities,
+            World sourceWorld,
             BlockVector3 sourceMin,
             World targetWorld,
             BlockVector3 targetMin,
-            BlockVector3 targetMax) {
+            BlockVector3 targetMax,
+            boolean sameWorld) {
         loadRegionChunks(targetWorld, targetMin, targetMax);
         for (Entity entity : targetWorld.getEntities()) {
             if (
@@ -118,16 +128,69 @@ public class GameMapUtil {
             }
         }
 
-        for (EntitySnapshot snapshot : entities) {
-            Location targetLocation = snapshot.location().clone().add(
-                    targetMin.x() - sourceMin.x(),
-                    targetMin.y() - sourceMin.y(),
-                    targetMin.z() - sourceMin.z());
-            if (!snapshot.entity().spawnAt(targetLocation)) {
-                throw new IllegalStateException(
-                        "Could not restore an entity in " + targetWorld.getName()
-                );
+        if (sameWorld) {
+            for (EntitySnapshot snapshot : entities) {
+                Location targetLocation = snapshot.location().clone().add(
+                        targetMin.x() - sourceMin.x(),
+                        targetMin.y() - sourceMin.y(),
+                        targetMin.z() - sourceMin.z());
+                if (!snapshot.copy().spawnAt(targetLocation)) {
+                    throw new IllegalStateException(
+                            "Could not restore an entity in " +
+                                    targetWorld.getName()
+                    );
+                }
             }
+        } else {
+            if (!entities.isEmpty()) {
+                copyEntitiesWithWorldEdit(
+                        entities,
+                        sourceWorld,
+                        sourceMin,
+                        targetWorld,
+                        targetMin);
+            }
+        }
+    }
+
+    private static void copyEntitiesWithWorldEdit(
+            List<EntitySnapshot> entities,
+            World sourceWorld,
+            BlockVector3 sourceMin,
+            World targetWorld,
+            BlockVector3 targetMin) {
+        try (
+                EditSession sourceSession = WorldEdit.getInstance()
+                        .newEditSessionBuilder()
+                        .world(BukkitAdapter.adapt(sourceWorld))
+                        .build();
+                EditSession targetSession = WorldEdit.getInstance()
+                        .newEditSessionBuilder()
+                        .world(BukkitAdapter.adapt(targetWorld))
+                        .build()) {
+            ExtentEntityCopy entityCopy = new ExtentEntityCopy(
+                    sourceSession,
+                    sourceMin.toVector3(),
+                    targetSession,
+                    targetMin.toVector3(),
+                    new Identity());
+            for (EntitySnapshot snapshot : entities) {
+                Location targetLocation = snapshot.location().clone().add(
+                        targetMin.x() - sourceMin.x(),
+                        targetMin.y() - sourceMin.y(),
+                        targetMin.z() - sourceMin.z());
+                if (!entityCopy.apply(BukkitAdapter.adapt(snapshot.source()))) {
+                    throw new IllegalStateException(
+                            "Could not restore an entity in " +
+                                    targetWorld.getName() +
+                                    " at " +
+                                    targetLocation);
+                }
+            }
+        } catch (Exception exception) {
+            throw new IllegalStateException(
+                    "Could not copy an entity into " + targetWorld.getName(),
+                    exception);
         }
     }
 
@@ -179,6 +242,7 @@ public class GameMapUtil {
     }
 
     private record EntitySnapshot(
-            Entity entity,
+            Entity source,
+            Entity copy,
             Location location) {}
 }
