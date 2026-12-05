@@ -35,6 +35,7 @@ import org.bukkit.entity.Projectile;
 import org.bukkit.entity.SpectralArrow;
 import org.bukkit.entity.WindCharge;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
@@ -421,7 +422,7 @@ public class EnchantmentListener implements Listener {
         }
     }
 
-    @EventHandler(ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onSmash(EntityDamageByEntityEvent e) {
         if (
             e.getDamageSource().getDamageType() != DamageType.MACE_SMASH
@@ -439,11 +440,12 @@ public class EnchantmentListener implements Listener {
             double currentHealth = target.getHealth();
 
             if (finalDamage >= currentHealth) {
-                double targetRemainingHealth = 0.5;
-                double maxAllowedFinalDamage = Math.max(
-                    0.1,
-                    currentHealth - targetRemainingHealth
+                double targetRemainingHealth = Math.min(
+                    0.5,
+                    currentHealth / 2
                 );
+                double maxAllowedFinalDamage =
+                    currentHealth - targetRemainingHealth;
                 e.setDamage(
                     (e.getDamage() * maxAllowedFinalDamage) / finalDamage
                 );
