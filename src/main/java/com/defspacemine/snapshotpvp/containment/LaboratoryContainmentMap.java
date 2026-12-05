@@ -52,7 +52,9 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
             List.of(
                 FlyingPigsTask::new,
                 AIResearchTrainingTask::new,
-                BiosludgeWasteCleanupTask::new
+                BiosludgeWasteCleanupTask::new,
+                PassiveExperimentTask::new,
+                ScientificBotanyTask::new
             )
         );
     }

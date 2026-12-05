@@ -121,6 +121,7 @@ public final class ContainmentLobbyType extends LobbyType {
     private static final Map<String, ContainmentLobbyInstance> WORLD_LOBBIES = new ConcurrentHashMap<>();
     private static final int DEFAULT_GAME_DURATION_MINUTES = 8;
     private static final int TICKS_PER_MINUTE = 60 * 20;
+    private static final int MINIMUM_ELEVATOR_TIMER_REDUCTION_TICKS = 50 * 20;
     private static final int BODY_DELAY_TICKS = 15 * 20;
     private static final int ROLE_ASSIGNMENT_DELAY_TICKS = 15 * 20;
     private static final int POST_MEETING_ABILITY_GRACE_TICKS = 15 * 20;
@@ -1435,13 +1436,15 @@ public final class ContainmentLobbyType extends LobbyType {
         private boolean isRestrictedBlockInteraction(Material material) {
             String materialName = material.name();
             return materialName.endsWith("_SHELF") ||
+                    materialName.endsWith("_BUTTON") ||
                     materialName.startsWith("POTTED_") ||
                     material == Material.CHEST ||
                     material == Material.TRAPPED_CHEST ||
                     material == Material.ENDER_CHEST ||
                     material == Material.BARREL ||
                     material == Material.FLOWER_POT ||
-                    material == Material.DECORATED_POT;
+                    material == Material.DECORATED_POT ||
+                    material == Material.LEVER;
         }
 
         private ContainmentAlignment alignmentOf(Player player) {
@@ -2601,10 +2604,12 @@ public final class ContainmentLobbyType extends LobbyType {
                                 ContainmentTaskManager.MIN_ASSIGNMENT_INTERVAL_TICKS,
                                 ContainmentTaskManager.MAX_ASSIGNMENT_INTERVAL_TICKS + 1),
                         percentage -> {
-                            int ticksToRemove = (int) Math.round(
-                                    gameDurationMinutes *
-                                            TICKS_PER_MINUTE *
-                                            percentage);
+                            int ticksToRemove = Math.max(
+                                    (int) Math.round(
+                                            roundTicksRemaining * percentage),
+                                    (int) Math.round(
+                                            MINIMUM_ELEVATOR_TIMER_REDUCTION_TICKS *
+                                                    percentage));
                             roundTicksRemaining = Math.max(
                                     0,
                                     roundTicksRemaining - ticksToRemove);
