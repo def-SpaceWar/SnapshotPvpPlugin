@@ -130,7 +130,7 @@ public final class ContainmentLobbyType extends LobbyType {
     private static final int POST_MEETING_ABILITY_GRACE_TICKS = 15 * 20;
     private static final int DOPPELGANGER_ABILITY_DURATION_TICKS = 20 * 20;
     private static final int SUSPICIOUS_STEW_ABILITY_DURATION_TICKS = 10 * 20;
-    private static final int INFECTED_COOLDOWN_TICKS = 40 * 20;
+    private static final int INFECTED_COOLDOWN_TICKS = 60 * 20;
     private static final float DEFAULT_WALK_SPEED = 0.2f;
     private static final NamespacedKey MENU_ACTION = new NamespacedKey(
             "snapshotpvp",
@@ -2975,6 +2975,11 @@ public final class ContainmentLobbyType extends LobbyType {
                                         Duration.ofMillis(500),
                                         Duration.ofMillis(3500),
                                         Duration.ofMillis(1000))));
+                if (role.alignment() == ContainmentAlignment.INFECTED) {
+                    abilityReadyAt.put(
+                            id,
+                            gameTick + INFECTED_COOLDOWN_TICKS);
+                }
                 giveRoleAbilityItem(player);
             }
         }
