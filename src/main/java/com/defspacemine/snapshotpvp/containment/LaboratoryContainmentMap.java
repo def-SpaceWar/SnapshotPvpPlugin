@@ -88,9 +88,9 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
 
     @Override
     public void copyBlocksTo(World sourceWorld, World targetWorld) {
-        // FAWE-only copy: entity cleanup and chunk loading are done on the main
-        // thread by ContainmentMapStage before this runs asynchronously.
-        GameMapUtil.copyRegion(
+        // Blocks and biomes only, safe off the main thread. ContainmentMapStage
+        // copies the entities itself on the main thread after this finishes.
+        GameMapUtil.copyBlocks(
             sourceWorld,
             WORLD_MIN,
             WORLD_MAX,
