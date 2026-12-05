@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -183,12 +184,36 @@ public class GlobalScoreboardManager {
                 localTeam = board.registerNewTeam(mainTeam.getName());
             }
 
-            localTeam.setColor(mainTeam.getColor());
-            localTeam.setPrefix(mainTeam.getPrefix());
-            localTeam.setAllowFriendlyFire(mainTeam.allowFriendlyFire());
-            localTeam.setCanSeeFriendlyInvisibles(
+            // Every team setter broadcasts a packet even when nothing changes, and
+            // this runs every 5 ticks per player on a custom board: only copy
+            // values that differ.
+            if (localTeam.getColor() != mainTeam.getColor()) {
+                localTeam.setColor(mainTeam.getColor());
+            }
+            if (!Objects.equals(localTeam.getPrefix(), mainTeam.getPrefix())) {
+                localTeam.setPrefix(mainTeam.getPrefix());
+            }
+            if (localTeam.allowFriendlyFire() != mainTeam.allowFriendlyFire()) {
+                localTeam.setAllowFriendlyFire(mainTeam.allowFriendlyFire());
+            }
+            if (
+                localTeam.canSeeFriendlyInvisibles() !=
                 mainTeam.canSeeFriendlyInvisibles()
+            ) {
+                localTeam.setCanSeeFriendlyInvisibles(
+                    mainTeam.canSeeFriendlyInvisibles()
+                );
+            }
+            // Without this, teams that hide name tags on the main board (Containment)
+            // show them to every player using a custom board.
+            Team.OptionStatus nameTags = mainTeam.getOption(
+                Team.Option.NAME_TAG_VISIBILITY
             );
+            if (
+                localTeam.getOption(Team.Option.NAME_TAG_VISIBILITY) != nameTags
+            ) {
+                localTeam.setOption(Team.Option.NAME_TAG_VISIBILITY, nameTags);
+            }
 
             World viewerWorld = viewer.getWorld();
             Set<String> mainEntries = new HashSet<>(mainTeam.getEntries());
