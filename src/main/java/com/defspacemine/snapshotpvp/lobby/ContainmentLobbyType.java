@@ -1500,12 +1500,6 @@ public final class ContainmentLobbyType extends LobbyType {
         private void applyPostKillWeakness(Player killer) {
             if (killer == null || !isAliveParticipant(killer))
                 return;
-            ContainmentAlignment alignment = alignmentOf(killer);
-            if (
-                    alignment != ContainmentAlignment.INFECTED &&
-                            alignment != ContainmentAlignment.THIRD_PARTY
-            )
-                return;
             killer.addPotionEffect(
                     new PotionEffect(
                             PotionEffectType.WEAKNESS,
