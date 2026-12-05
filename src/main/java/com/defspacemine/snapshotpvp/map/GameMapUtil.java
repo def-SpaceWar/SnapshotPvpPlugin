@@ -39,6 +39,24 @@ public class GameMapUtil {
     public static void copyRegion(
             World sourceWorld, BlockVector3 min, BlockVector3 max,
             World destWorld, BlockVector3 targetLoc) {
+        copy(sourceWorld, min, max, destWorld, targetLoc, true);
+    }
+
+    /**
+     * Copies blocks and biomes only, with FAWE only, so it may run on an async
+     * thread. Entities are left to the caller: FAWE's entity copy loses painting
+     * art (copies fall back to "alban") and is the prime suspect for the template
+     * whose entities doubled on every copy.
+     */
+    public static void copyBlocks(
+            World sourceWorld, BlockVector3 min, BlockVector3 max,
+            World destWorld, BlockVector3 targetLoc) {
+        copy(sourceWorld, min, max, destWorld, targetLoc, false);
+    }
+
+    private static void copy(
+            World sourceWorld, BlockVector3 min, BlockVector3 max,
+            World destWorld, BlockVector3 targetLoc, boolean entities) {
         CuboidRegion region = new CuboidRegion(
                 BukkitAdapter.adapt(sourceWorld),
                 min,
@@ -56,7 +74,7 @@ public class GameMapUtil {
                         clipboard,
                         region.getMinimumPoint());
                 copy.setCopyingBiomes(true);
-                copy.setCopyingEntities(true);
+                copy.setCopyingEntities(entities);
                 Operations.complete(copy);
             } catch (Exception exception) {
                 throw new IllegalStateException(
@@ -75,7 +93,7 @@ public class GameMapUtil {
                 var pasteOp = holder.createPaste(destSession)
                         .to(targetLoc)
                         .copyBiomes(true)
-                        .copyEntities(true)
+                        .copyEntities(entities)
                         .ignoreAirBlocks(false)
                         .build();
 
