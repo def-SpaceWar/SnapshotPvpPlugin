@@ -1,7 +1,5 @@
 package com.defspacemine.snapshotpvp.map;
 
-import java.util.ArrayList;
-import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
@@ -11,11 +9,9 @@ import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
-import com.sk89q.worldedit.function.entity.ExtentEntityCopy;
 import com.sk89q.worldedit.function.operation.ForwardExtentCopy;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.math.BlockVector3;
-import com.sk89q.worldedit.math.transform.Identity;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.session.ClipboardHolder;
@@ -25,12 +21,7 @@ public class GameMapUtil {
     public static void cloneMap(
             World sourceWorld, BlockVector3 min, BlockVector3 max,
             World destWorld, BlockVector3 targetLoc) {
-        boolean sameWorld = sourceWorld.equals(destWorld);
-        List<EntitySnapshot> entities = copyableEntities(
-                sourceWorld,
-                min,
-                max,
-                sameWorld);
+        loadRegionChunks(sourceWorld, min, max);
         CuboidRegion region = new CuboidRegion(
                 BukkitAdapter.adapt(sourceWorld),
                 min,
@@ -48,14 +39,17 @@ public class GameMapUtil {
                         clipboard,
                         region.getMinimumPoint());
                 copy.setCopyingBiomes(true);
-                copy.setCopyingEntities(false);
+                copy.setCopyingEntities(true);
                 Operations.complete(copy);
             } catch (Exception exception) {
                 throw new IllegalStateException(
-                        "Could not copy map blocks from " +
+                        "Could not copy map blocks and entities from " +
                                 sourceWorld.getName(),
                         exception);
             }
+
+            BlockVector3 targetMax = targetLoc.add(max.subtract(min));
+            removeEntities(destWorld, targetLoc, targetMax);
 
             try (
                     EditSession destSession = WorldEdit.getInstance()
@@ -67,130 +61,32 @@ public class GameMapUtil {
                 var pasteOp = holder.createPaste(destSession)
                         .to(targetLoc)
                         .copyBiomes(true)
-                        .copyEntities(false)
+                        .copyEntities(true)
                         .ignoreAirBlocks(false)
                         .build();
 
                 Operations.complete(pasteOp);
             } catch (Exception exception) {
                 throw new IllegalStateException(
-                        "Could not paste map blocks into " +
+                        "Could not paste map blocks and entities into " +
                                 destWorld.getName(),
                         exception);
             }
         }
-
-        copyEntities(
-                entities,
-                sourceWorld,
-                min,
-                destWorld,
-                targetLoc,
-                targetLoc.add(max.subtract(min)),
-                sameWorld);
     }
 
-    private static List<EntitySnapshot> copyableEntities(
+    private static void removeEntities(
             World world,
             BlockVector3 min,
-            BlockVector3 max,
-            boolean copyEntitiesBeforePaste) {
+            BlockVector3 max) {
         loadRegionChunks(world, min, max);
-        List<EntitySnapshot> entities = new ArrayList<>();
         for (Entity entity : world.getEntities()) {
-            if (entity instanceof Player) continue;
-            Location location = entity.getLocation();
-            if (!contains(min, max, location)) continue;
-            entities.add(
-                    new EntitySnapshot(
-                            entity,
-                            copyEntitiesBeforePaste ? entity.copy() : null,
-                            location.clone()));
-        }
-        return entities;
-    }
-
-    private static void copyEntities(
-            List<EntitySnapshot> entities,
-            World sourceWorld,
-            BlockVector3 sourceMin,
-            World targetWorld,
-            BlockVector3 targetMin,
-            BlockVector3 targetMax,
-            boolean sameWorld) {
-        loadRegionChunks(targetWorld, targetMin, targetMax);
-        for (Entity entity : targetWorld.getEntities()) {
             if (
                     !(entity instanceof Player) &&
-                            contains(targetMin, targetMax, entity.getLocation())
+                            contains(min, max, entity.getLocation())
             ) {
                 entity.remove();
             }
-        }
-
-        if (sameWorld) {
-            for (EntitySnapshot snapshot : entities) {
-                Location targetLocation = snapshot.location().clone().add(
-                        targetMin.x() - sourceMin.x(),
-                        targetMin.y() - sourceMin.y(),
-                        targetMin.z() - sourceMin.z());
-                if (!snapshot.copy().spawnAt(targetLocation)) {
-                    throw new IllegalStateException(
-                            "Could not restore an entity in " +
-                                    targetWorld.getName()
-                    );
-                }
-            }
-        } else {
-            if (!entities.isEmpty()) {
-                copyEntitiesWithWorldEdit(
-                        entities,
-                        sourceWorld,
-                        sourceMin,
-                        targetWorld,
-                        targetMin);
-            }
-        }
-    }
-
-    private static void copyEntitiesWithWorldEdit(
-            List<EntitySnapshot> entities,
-            World sourceWorld,
-            BlockVector3 sourceMin,
-            World targetWorld,
-            BlockVector3 targetMin) {
-        try (
-                EditSession sourceSession = WorldEdit.getInstance()
-                        .newEditSessionBuilder()
-                        .world(BukkitAdapter.adapt(sourceWorld))
-                        .build();
-                EditSession targetSession = WorldEdit.getInstance()
-                        .newEditSessionBuilder()
-                        .world(BukkitAdapter.adapt(targetWorld))
-                        .build()) {
-            ExtentEntityCopy entityCopy = new ExtentEntityCopy(
-                    sourceSession,
-                    sourceMin.toVector3(),
-                    targetSession,
-                    targetMin.toVector3(),
-                    new Identity());
-            for (EntitySnapshot snapshot : entities) {
-                Location targetLocation = snapshot.location().clone().add(
-                        targetMin.x() - sourceMin.x(),
-                        targetMin.y() - sourceMin.y(),
-                        targetMin.z() - sourceMin.z());
-                if (!entityCopy.apply(BukkitAdapter.adapt(snapshot.source()))) {
-                    throw new IllegalStateException(
-                            "Could not restore an entity in " +
-                                    targetWorld.getName() +
-                                    " at " +
-                                    targetLocation);
-                }
-            }
-        } catch (Exception exception) {
-            throw new IllegalStateException(
-                    "Could not copy an entity into " + targetWorld.getName(),
-                    exception);
         }
     }
 
@@ -241,8 +137,4 @@ public class GameMapUtil {
         }
     }
 
-    private record EntitySnapshot(
-            Entity source,
-            Entity copy,
-            Location location) {}
 }
