@@ -1,5 +1,6 @@
 package com.defspacemine.snapshotpvp.containment;
 
+import com.defspacemine.snapshotpvp.map.GameMapUtil;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -206,16 +207,34 @@ public final class ContainmentMapStage {
         state = State.IN_USE;
     }
 
+    /** Clears the map region before the lobby begins accepting games. Main thread only. */
+    public void clear() {
+        if (state == State.PREPARING || state == State.IN_USE) {
+            throw new IllegalStateException("The Containment map cannot be cleared while " + state);
+        }
+        clearRegion(loadWorld());
+        state = State.DIRTY;
+    }
+
     /**
-     * Removes everything a game left in the map region and releases it. Players
+     * Clears everything a game left in the map region and releases it. Players
      * must already be out of the map world. Main thread only.
      */
     public void release() {
         if (state != State.IN_USE) return;
         World target = world;
-        if (target != null && isLoaded(target)) removeRegionEntities(target, true);
-        releaseRegion();
-        state = State.DIRTY;
+        try {
+            if (target != null && isLoaded(target)) clearRegion(target);
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(
+                Level.SEVERE,
+                "Could not clear Containment map region in " + worldName + " after the game",
+                exception
+            );
+        } finally {
+            releaseRegion();
+            state = State.DIRTY;
+        }
     }
 
     /** Releases everything and unloads the map world once no paste is running. Main thread only. */
@@ -231,8 +250,18 @@ public final class ContainmentMapStage {
         if (owner) OWNERS.remove(worldName);
         World target = world;
         boolean loaded = target != null && isLoaded(target);
-        // A newer stage for the same world owns its entities now; leave them alone.
-        if (owner && loaded) removeRegionEntities(target, true);
+        // A newer stage for the same world owns its region now; leave it alone.
+        if (owner && loaded) {
+            try {
+                clearRegion(target);
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(
+                    Level.SEVERE,
+                    "Could not clear Containment map region in " + worldName + " while destroying its lobby",
+                    exception
+                );
+            }
+        }
         releaseRegion();
         state = State.DIRTY;
         world = null;
@@ -244,6 +273,17 @@ public final class ContainmentMapStage {
     }
 
     // ------------------------------------------------------------ region helpers
+
+    private void clearRegion(World target) {
+        ContainmentMapBounds bounds = map.bounds();
+        GameMapUtil.removeEntities(target, bounds.min(), bounds.max());
+        GameMapUtil.removeMap(
+            bounds.min(),
+            bounds.max(),
+            target,
+            bounds.min()
+        );
+    }
 
     private void forEachRegionChunk(IntBinaryOperator action) {
         ContainmentMapBounds bounds = map.bounds();

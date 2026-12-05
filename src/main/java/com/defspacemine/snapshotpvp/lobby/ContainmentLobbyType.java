@@ -541,6 +541,14 @@ public final class ContainmentLobbyType extends LobbyType {
             this.mapWorldName = world.getName() + "_map";
             this.mapStage = new ContainmentMapStage(plugin, map, mapWorldName);
             this.mapWorld = mapStage.world();
+            try {
+                mapStage.clear();
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(
+                        Level.SEVERE,
+                        "Could not clear Containment map world " + mapWorldName + " when creating its lobby",
+                        exception);
+            }
             enabledRoles.remove(ContainmentRole.SCIENTIST);
             requestedCounts.put(ContainmentAlignment.INFECTED, 1);
             requestedCounts.put(ContainmentAlignment.THIRD_PARTY, 0);
@@ -2014,6 +2022,7 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onDestroy() {
             managerShuttingDown = true;
             endGame(null, false);
+            restoreRemainingPlayerTeams();
             destroyTaskManager();
             if (minimap != null) {
                 minimap.destroy();
@@ -3969,6 +3978,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     }
                 }
             }
+            restoreRemainingPlayerTeams();
             for (Player player : getPlayers()) {
                 removeActionItems(player, "settings");
                 if (isHost(player)) {
@@ -4058,6 +4068,11 @@ public final class ContainmentLobbyType extends LobbyType {
             boolean hadGhostState = persistentData.has(
                     GHOST_STATE,
                     PersistentDataType.BYTE);
+            boolean shouldRecoverGhostState = hadGhostState ||
+                    isLegacyGhostState(player) ||
+                    (player.getGameMode() == GameMode.SPECTATOR &&
+                            (deadPlayers.contains(id) ||
+                                    sterilizedPlayers.contains(id)));
             Float ghostWalkSpeed = persistentData.get(
                     GHOST_WALK_SPEED,
                     PersistentDataType.FLOAT);
@@ -4076,16 +4091,7 @@ public final class ContainmentLobbyType extends LobbyType {
                             : originalProfile.getName();
             if (originalName == null)
                 originalName = player.getName();
-            Team nameTeam = nameTeams.remove(id);
-            if (nameTeam != null) {
-                nameTeam.removeEntry(originalName);
-                if (nameTeam.getEntries().isEmpty())
-                    nameTeam.unregister();
-            }
-            Team oldTeam = previousTeams.remove(id);
-            if (oldTeam != null && oldTeam.getName() != null) {
-                oldTeam.addEntry(originalName);
-            }
+            restorePlayerTeam(id, originalName);
             if (hasMatchSnapshot) {
                 // Setting a profile makes Paper re-send the player to everyone and
                 // respawn them client-side; only do it if a disguise changed it.
@@ -4162,6 +4168,43 @@ public final class ContainmentLobbyType extends LobbyType {
                         .setArmorContents(cloneItems(originalArmor));
             } else {
                 player.getInventory().clear();
+            }
+            if (shouldRecoverGhostState)
+                recoverGhostState(player);
+        }
+
+        private void restoreRemainingPlayerTeams() {
+            Set<UUID> playerIds = new HashSet<>(nameTeams.keySet());
+            playerIds.addAll(previousTeams.keySet());
+            for (UUID playerId : playerIds) {
+                PlayerProfile profile = originalProfiles.get(playerId);
+                Player player = Bukkit.getPlayer(playerId);
+                String originalName = profile == null
+                        ? null
+                        : profile.getName();
+                if (originalName == null && player != null)
+                    originalName = player.getName();
+                restorePlayerTeam(playerId, originalName);
+            }
+        }
+
+        private void restorePlayerTeam(UUID playerId, String originalName) {
+            Team nameTeam = nameTeams.remove(playerId);
+            Set<String> entries = nameTeam == null
+                    ? Set.of()
+                    : originalName == null
+                            ? new HashSet<>(nameTeam.getEntries())
+                            : Set.of(originalName);
+            if (nameTeam != null) {
+                for (String entry : entries)
+                    nameTeam.removeEntry(entry);
+                if (nameTeam.getEntries().isEmpty())
+                    nameTeam.unregister();
+            }
+            Team oldTeam = previousTeams.remove(playerId);
+            if (oldTeam != null && oldTeam.getName() != null) {
+                for (String entry : entries)
+                    oldTeam.addEntry(entry);
             }
         }
 
