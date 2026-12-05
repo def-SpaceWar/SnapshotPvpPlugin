@@ -2613,6 +2613,15 @@ public final class ContainmentLobbyType extends LobbyType {
                             roundTicksRemaining = Math.max(
                                     0,
                                     roundTicksRemaining - ticksToRemove);
+                        },
+                        percentage -> {
+                            int ticksToAdd = Math.max(
+                                    (int) Math.round(
+                                            roundTicksRemaining * percentage),
+                                    (int) Math.round(
+                                            MINIMUM_ELEVATOR_TIMER_REDUCTION_TICKS *
+                                                    percentage));
+                            roundTicksRemaining += ticksToAdd;
                         });
             } catch (IllegalArgumentException exception) {
                 plugin.getLogger().severe(
@@ -3374,7 +3383,12 @@ public final class ContainmentLobbyType extends LobbyType {
                     SUSPICIOUS_STEW_ABILITY_DURATION_TICKS,
                     BarColor.GREEN);
             for (Player target : alivePlayers()) {
-                if (target.equals(player))
+                ContainmentRole targetRole = roles.get(target.getUniqueId());
+                if (
+                        target.equals(player) ||
+                                targetRole == null ||
+                                targetRole.alignment() == ContainmentAlignment.INFECTED
+                )
                     continue;
                 target.addPotionEffect(
                         new PotionEffect(

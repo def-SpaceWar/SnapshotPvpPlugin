@@ -4,6 +4,7 @@ import com.sk89q.worldedit.math.BlockVector3;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -39,8 +40,11 @@ public final class ContainmentTaskManager {
     private final World mapWorld;
     private final IntSupplier assignmentIntervalTicks;
     private final DoubleConsumer elevatorTimerReduction;
+    private final DoubleConsumer elevatorTimerIncrease;
     private final Map<ContainmentTaskPool, List<TaskEntry>> availableTasks =
         new LinkedHashMap<>();
+    private final Map<ContainmentAlignment, Integer> ticksUntilAssignments =
+        new EnumMap<>(ContainmentAlignment.class);
     private final Map<UUID, ActiveAssignment> assignments = new LinkedHashMap<>();
     private final Set<ContainmentTask> managedTasks = Collections.newSetFromMap(
         new IdentityHashMap<>()
@@ -48,7 +52,8 @@ public final class ContainmentTaskManager {
 
     private boolean started;
     private boolean destroyed;
-    private int ticksUntilAssignment;
+    private List<Player> currentEligiblePlayers = List.of();
+    private Map<UUID, ContainmentRole> currentRoles = Map.of();
 
     public ContainmentTaskManager(
         Plugin plugin,
@@ -95,6 +100,26 @@ public final class ContainmentTaskManager {
         IntSupplier assignmentIntervalTicks,
         DoubleConsumer elevatorTimerReduction
     ) {
+        this(
+            plugin,
+            mapWorld,
+            bounds,
+            taskPools,
+            assignmentIntervalTicks,
+            elevatorTimerReduction,
+            ignored -> {}
+        );
+    }
+
+    public ContainmentTaskManager(
+        Plugin plugin,
+        World mapWorld,
+        ContainmentMapBounds bounds,
+        Map<ContainmentTaskPool, List<Supplier<? extends ContainmentTask>>> taskPools,
+        IntSupplier assignmentIntervalTicks,
+        DoubleConsumer elevatorTimerReduction,
+        DoubleConsumer elevatorTimerIncrease
+    ) {
         this.plugin = Objects.requireNonNull(plugin);
         this.mapWorld = Objects.requireNonNull(mapWorld);
         this.assignmentIntervalTicks = Objects.requireNonNull(
@@ -102,6 +127,9 @@ public final class ContainmentTaskManager {
         );
         this.elevatorTimerReduction = Objects.requireNonNull(
             elevatorTimerReduction
+        );
+        this.elevatorTimerIncrease = Objects.requireNonNull(
+            elevatorTimerIncrease
         );
         Objects.requireNonNull(bounds);
         Objects.requireNonNull(taskPools);
@@ -154,8 +182,13 @@ public final class ContainmentTaskManager {
     public void start() {
         if (destroyed || started) return;
         started = true;
-        if (hasAvailableTasks()) scheduleNextAssignment();
-        else ticksUntilAssignment = -1;
+        for (ContainmentAlignment alignment : ContainmentAlignment.values()) {
+            if (hasAvailableTasks(alignment)) {
+                scheduleNextAssignment(alignment);
+            } else {
+                ticksUntilAssignments.put(alignment, -1);
+            }
+        }
     }
 
     public void tick(
@@ -163,6 +196,8 @@ public final class ContainmentTaskManager {
         Map<UUID, ContainmentRole> roles
     ) {
         if (!started || destroyed) return;
+        currentEligiblePlayers = List.copyOf(eligiblePlayers);
+        currentRoles = Map.copyOf(roles);
         for (ActiveAssignment assignment : List.copyOf(assignments.values())) {
             if (assignment.active) {
                 assignment.entry.task.onTick(
@@ -171,23 +206,8 @@ public final class ContainmentTaskManager {
                 );
             }
         }
-        if (ticksUntilAssignment < 0) return;
-        if (ticksUntilAssignment > 0) {
-            ticksUntilAssignment--;
-            return;
-        }
-
-        assignOneTask(eligiblePlayers, roles);
-        boolean everyoneHasTask = (
-            !eligiblePlayers.isEmpty() &&
-            eligiblePlayers.stream().allMatch(player ->
-                assignments.containsKey(player.getUniqueId())
-            )
-        );
-        if (everyoneHasTask || !hasAvailableTasks()) {
-            ticksUntilAssignment = -1;
-        } else {
-            scheduleNextAssignment();
+        for (ContainmentAlignment alignment : ContainmentAlignment.values()) {
+            tickAssignmentTimer(alignment, eligiblePlayers, roles);
         }
     }
 
@@ -272,6 +292,9 @@ public final class ContainmentTaskManager {
             assignment.taskBossBar.removeAll();
         });
         assignments.clear();
+        ticksUntilAssignments.clear();
+        currentEligiblePlayers = List.of();
+        currentRoles = Map.of();
         for (ContainmentTask task : List.copyOf(managedTasks)) {
             try {
                 task.onDestroy();
@@ -292,7 +315,46 @@ public final class ContainmentTaskManager {
         managedTasks.clear();
     }
 
-    private void assignOneTask(
+    private void tickAssignmentTimer(
+        ContainmentAlignment alignment,
+        Collection<Player> eligiblePlayers,
+        Map<UUID, ContainmentRole> roles
+    ) {
+        List<Candidate> candidates = candidatesFor(
+            alignment,
+            eligiblePlayers,
+            roles
+        );
+        if (candidates.isEmpty()) {
+            ticksUntilAssignments.put(alignment, -1);
+            return;
+        }
+
+        int ticksUntilAssignment = ticksUntilAssignments.getOrDefault(
+            alignment,
+            -1
+        );
+        if (ticksUntilAssignment < 0) {
+            scheduleNextAssignment(alignment);
+            return;
+        }
+        if (ticksUntilAssignment > 0) {
+            ticksUntilAssignments.put(alignment, ticksUntilAssignment - 1);
+            return;
+        }
+
+        assignOneTask(candidates);
+        if (
+            candidatesFor(alignment, eligiblePlayers, roles).isEmpty()
+        ) {
+            ticksUntilAssignments.put(alignment, -1);
+        } else {
+            scheduleNextAssignment(alignment);
+        }
+    }
+
+    private List<Candidate> candidatesFor(
+        ContainmentAlignment alignment,
         Collection<Player> eligiblePlayers,
         Map<UUID, ContainmentRole> roles
     ) {
@@ -311,13 +373,20 @@ public final class ContainmentTaskManager {
             List<TaskEntry> roleTasks = availableTasks
                 .entrySet()
                 .stream()
-                .filter(entry -> entry.getKey().accepts(role))
+                .filter(entry ->
+                    alignmentOf(entry.getKey()) == alignment &&
+                    entry.getKey().accepts(role)
+                )
                 .flatMap(entry -> entry.getValue().stream())
                 .toList();
             if (!roleTasks.isEmpty()) {
                 candidates.add(new Candidate(player, roleTasks));
             }
         }
+        return candidates;
+    }
+
+    private void assignOneTask(List<Candidate> candidates) {
         if (candidates.isEmpty()) return;
 
         Candidate candidate = candidates.get(
@@ -385,7 +454,7 @@ public final class ContainmentTaskManager {
                 availableTasks
                     .get(assignment.entry.pool)
                     .add(assignment.entry);
-                scheduleNextAssignment();
+                scheduleNextAssignment(alignmentOf(assignment.entry.pool));
             }
         }
     }
@@ -407,14 +476,24 @@ public final class ContainmentTaskManager {
             assignment.taskBossBar.removeAll();
             HandlerList.unregisterAll(assignment.entry.task);
             managedTasks.remove(assignment.entry.task);
-            if (hasAvailableTasks()) scheduleNextAssignment();
-            else ticksUntilAssignment = -1;
+            ContainmentAlignment alignment = alignmentOf(
+                assignment.entry.pool
+            );
+            if (hasAvailableTasks(alignment)) {
+                scheduleNextAssignment(alignment);
+            } else {
+                ticksUntilAssignments.put(alignment, -1);
+            }
         }
     }
 
-    private boolean hasAvailableTasks() {
-        return availableTasks.values().stream().anyMatch(tasks ->
-            !tasks.isEmpty()
+    private boolean hasAvailableTasks(ContainmentAlignment alignment) {
+        return availableTasks
+            .entrySet()
+            .stream()
+            .anyMatch(entry ->
+                alignmentOf(entry.getKey()) == alignment &&
+                !entry.getValue().isEmpty()
         );
     }
 
@@ -442,14 +521,14 @@ public final class ContainmentTaskManager {
         };
     }
 
-    private void scheduleNextAssignment() {
+    private void scheduleNextAssignment(ContainmentAlignment alignment) {
         int intervalTicks = assignmentIntervalTicks.getAsInt();
         if (intervalTicks <= 0) {
             throw new IllegalArgumentException(
                 "Containment task assignment interval must be positive"
             );
         }
-        ticksUntilAssignment = intervalTicks;
+        ticksUntilAssignments.put(alignment, intervalTicks);
     }
 
     private final class ActiveAssignment {
@@ -468,6 +547,22 @@ public final class ContainmentTaskManager {
             }
 
             @Override
+            public Collection<Player> playersWithAlignment(
+                ContainmentAlignment alignment
+            ) {
+                return currentEligiblePlayers
+                    .stream()
+                    .filter(candidate -> {
+                        ContainmentRole role = currentRoles.get(
+                            candidate.getUniqueId()
+                        );
+                        return role != null &&
+                            role.alignment() == alignment;
+                    })
+                    .toList();
+            }
+
+            @Override
             public void fail() {
                 ContainmentTaskManager.this.fail(ActiveAssignment.this);
             }
@@ -479,16 +574,14 @@ public final class ContainmentTaskManager {
 
             @Override
             public void reduceElevatorTimerByPercent(double percentage) {
-                if (
-                    !Double.isFinite(percentage) ||
-                    percentage < 0 ||
-                    percentage > 1
-                ) {
-                    throw new IllegalArgumentException(
-                        "Elevator timer reduction percentage must be between 0 and 1"
-                    );
-                }
+                validateElevatorTimerPercentage(percentage);
                 elevatorTimerReduction.accept(percentage);
+            }
+
+            @Override
+            public void increaseElevatorTimerByPercent(double percentage) {
+                validateElevatorTimerPercentage(percentage);
+                elevatorTimerIncrease.accept(percentage);
             }
         };
         private boolean active = true;
@@ -502,6 +595,18 @@ public final class ContainmentTaskManager {
                 BarStyle.SOLID
             );
             taskBossBar.addPlayer(player);
+        }
+    }
+
+    private void validateElevatorTimerPercentage(double percentage) {
+        if (
+            !Double.isFinite(percentage) ||
+            percentage < 0 ||
+            percentage > 1
+        ) {
+            throw new IllegalArgumentException(
+                "Elevator timer percentage must be between 0 and 1"
+            );
         }
     }
 
