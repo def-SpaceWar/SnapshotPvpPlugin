@@ -63,6 +63,12 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
 
     @Override
     public void copyTo(World targetWorld) {
+        World sourceWorld = getSourceWorld();
+        copyBlocksTo(sourceWorld, targetWorld);
+        setMapWorldSpawn(sourceWorld, targetWorld);
+    }
+
+    public World getSourceWorld() {
         World sourceWorld = Bukkit.getWorld(SOURCE_WORLD);
         if (sourceWorld == null) {
             Path sourceWorldPath = Bukkit
@@ -83,7 +89,10 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
                 );
             }
         }
+        return sourceWorld;
+    }
 
+    public void copyBlocksTo(World sourceWorld, World targetWorld) {
         GameMapUtil.cloneMap(
             sourceWorld,
             WORLD_MIN,
@@ -91,6 +100,9 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
             targetWorld,
             WORLD_MIN
         );
+    }
+
+    public void setMapWorldSpawn(World sourceWorld, World targetWorld) {
         Location sourceSpawn = sourceWorld.getSpawnLocation();
         targetWorld.setSpawnLocation(
             new Location(

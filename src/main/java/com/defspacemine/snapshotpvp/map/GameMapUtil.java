@@ -1,9 +1,6 @@
 package com.defspacemine.snapshotpvp.map;
 
-import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.Player;
 
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.WorldEdit;
@@ -21,7 +18,6 @@ public class GameMapUtil {
     public static void cloneMap(
             World sourceWorld, BlockVector3 min, BlockVector3 max,
             World destWorld, BlockVector3 targetLoc) {
-        loadRegionChunks(sourceWorld, min, max);
         CuboidRegion region = new CuboidRegion(
                 BukkitAdapter.adapt(sourceWorld),
                 min,
@@ -48,9 +44,6 @@ public class GameMapUtil {
                         exception);
             }
 
-            BlockVector3 targetMax = targetLoc.add(max.subtract(min));
-            removeEntities(destWorld, targetLoc, targetMax);
-
             try (
                     EditSession destSession = WorldEdit.getInstance()
                             .newEditSessionBuilder()
@@ -75,51 +68,6 @@ public class GameMapUtil {
         }
     }
 
-    private static void removeEntities(
-            World world,
-            BlockVector3 min,
-            BlockVector3 max) {
-        loadRegionChunks(world, min, max);
-        for (Entity entity : world.getEntities()) {
-            if (
-                    !(entity instanceof Player) &&
-                            contains(min, max, entity.getLocation())
-            ) {
-                entity.remove();
-            }
-        }
-    }
-
-    private static void loadRegionChunks(
-            World world,
-            BlockVector3 min,
-            BlockVector3 max) {
-        int minChunkX = Math.floorDiv(min.x(), 16);
-        int maxChunkX = Math.floorDiv(max.x(), 16);
-        int minChunkZ = Math.floorDiv(min.z(), 16);
-        int maxChunkZ = Math.floorDiv(max.z(), 16);
-        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                world.getChunkAt(chunkX, chunkZ);
-            }
-        }
-    }
-
-    private static boolean contains(
-            BlockVector3 min,
-            BlockVector3 max,
-            Location location) {
-        int x = location.getBlockX();
-        int y = location.getBlockY();
-        int z = location.getBlockZ();
-        return x >= min.x() &&
-                x <= max.x() &&
-                y >= min.y() &&
-                y <= max.y() &&
-                z >= min.z() &&
-                z <= max.z();
-    }
-
     public static void removeMap(BlockVector3 min, BlockVector3 max, World destWorld, BlockVector3 targetLoc) {
         BlockVector3 destMin = targetLoc;
         BlockVector3 destMax = targetLoc.add(max.subtract(min));
@@ -133,7 +81,9 @@ public class GameMapUtil {
                 .getEditSession(BukkitAdapter.adapt(destWorld), -1)) {
             destSession.setBlocks((Region) destRegion, BlockTypes.AIR.getDefaultState());
         } catch (Exception e) {
-            e.printStackTrace();
+            throw new IllegalStateException(
+                    "Could not clear map blocks from " + destWorld.getName(),
+                    e);
         }
     }
 

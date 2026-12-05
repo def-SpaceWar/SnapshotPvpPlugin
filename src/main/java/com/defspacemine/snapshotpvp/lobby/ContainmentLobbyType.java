@@ -87,9 +87,11 @@ import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 import org.bukkit.scoreboard.Team.Option;
 import org.bukkit.scoreboard.Team.OptionStatus;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.math.BlockVector3;
 
 import com.defspacemine.snapshotpvp.BlindnessVisibilityListener;
@@ -97,7 +99,6 @@ import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 import com.defspacemine.snapshotpvp.containment.ContainmentAlignment;
 import com.defspacemine.snapshotpvp.containment.ContainmentKit;
 import com.defspacemine.snapshotpvp.containment.ContainmentKits;
-import com.defspacemine.snapshotpvp.containment.ContainmentMap;
 import com.defspacemine.snapshotpvp.containment.ContainmentMinimap;
 import com.defspacemine.snapshotpvp.containment.ContainmentRole;
 import com.defspacemine.snapshotpvp.containment.ContainmentTaskManager;
@@ -441,7 +442,7 @@ public final class ContainmentLobbyType extends LobbyType {
         private World mapWorld;
         private final UUID lobbyId;
         private final PerViewerGlowPacketSender glowPacketSender = new PerViewerGlowPacketSender(plugin);
-        private final ContainmentMap map = new LaboratoryContainmentMap();
+        private final LaboratoryContainmentMap map = new LaboratoryContainmentMap();
         private ContainmentMinimap minimap;
         private final Set<ContainmentRole> enabledRoles = EnumSet.allOf(
                 ContainmentRole.class);
@@ -491,6 +492,7 @@ public final class ContainmentLobbyType extends LobbyType {
         private boolean rolesAssigned;
         private boolean meeting;
         private boolean mapCopied;
+        private boolean mapPreparationInProgress;
         private boolean managerShuttingDown;
         private boolean revealVotes;
         private int voteDurationSeconds = 30;
@@ -1992,9 +1994,11 @@ public final class ContainmentLobbyType extends LobbyType {
 
         @Override
         public void onDestroy() {
+            managerShuttingDown = true;
             endGame(null, false);
             destroyTaskManager();
-            clearCopiedMap();
+            if (!mapPreparationInProgress)
+                clearCopiedMap();
             if (minimap != null) {
                 minimap.destroy();
                 minimap = null;
@@ -2010,7 +2014,8 @@ public final class ContainmentLobbyType extends LobbyType {
                 restoreLobbyPlayerVisibility(player);
             }
             updateLobbyTabVisibility();
-            unloadMapWorld();
+            if (!mapPreparationInProgress)
+                unloadMapWorld();
             org.bukkit.event.HandlerList.unregisterAll(this);
         }
 
@@ -2592,6 +2597,7 @@ public final class ContainmentLobbyType extends LobbyType {
             if (
                     !isHost(host) ||
                             started ||
+                            mapPreparationInProgress ||
                             startCountdownTicksRemaining > 0
             )
                 return;
@@ -2673,7 +2679,7 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void beginGame(Player host) {
-            if (!isHost(host) || started)
+            if (!isHost(host) || started || mapPreparationInProgress)
                 return;
             if (!validateStartRequirements(host))
                 return;
@@ -2696,22 +2702,11 @@ public final class ContainmentLobbyType extends LobbyType {
                 }
             }
 
-            try {
-                map.copyTo(mapWorld);
-                mapCopied = true;
-            } catch (IllegalStateException exception) {
-                plugin.getLogger().log(
-                        Level.SEVERE,
-                        "Could not load Containment map " +
-                                map.id(),
-                        exception);
-                clearCopiedMap();
-                host.sendMessage(
-                        Component.text(
-                                "Containment could not start because its map is unavailable.",
-                                NamedTextColor.RED));
+            if (!mapCopied) {
+                prepareMapForStart(host);
                 return;
             }
+
             List<ContainmentKit> availableKits = ContainmentKits.all();
             if (availableKits.isEmpty()) {
                 host.sendMessage(
@@ -2876,6 +2871,76 @@ public final class ContainmentLobbyType extends LobbyType {
                     Component.text(
                             "Containment has begun. You have 15 seconds to spread out before roles are assigned.",
                             NamedTextColor.YELLOW));
+        }
+
+        private void prepareMapForStart(Player host) {
+            World sourceWorld;
+            World targetWorld = mapWorld;
+            try {
+                sourceWorld = map.getSourceWorld();
+            } catch (IllegalStateException exception) {
+                reportMapPreparationFailure(host, exception);
+                return;
+            }
+
+            clearCopiedMap();
+            mapPreparationInProgress = true;
+            host.sendMessage(
+                    Component.text(
+                            "Preparing the Containment map...",
+                            NamedTextColor.YELLOW));
+            try {
+                TaskManager.taskManager().async(() -> {
+                    try {
+                        map.removeFrom(targetWorld);
+                        map.copyBlocksTo(sourceWorld, targetWorld);
+                        Bukkit.getScheduler().runTask(plugin, () -> {
+                            mapPreparationInProgress = false;
+                            if (managerShuttingDown) {
+                                clearCopiedMap();
+                                unloadMapWorld();
+                                return;
+                            }
+                            if (mapWorld != targetWorld)
+                                return;
+                            try {
+                                map.setMapWorldSpawn(sourceWorld, targetWorld);
+                                mapCopied = true;
+                                beginGame(host);
+                            } catch (RuntimeException exception) {
+                                reportMapPreparationFailure(host, exception);
+                            }
+                        });
+                    } catch (RuntimeException exception) {
+                        Bukkit.getScheduler().runTask(plugin, () -> {
+                            mapPreparationInProgress = false;
+                            reportMapPreparationFailure(host, exception);
+                            if (managerShuttingDown)
+                                unloadMapWorld();
+                        });
+                    }
+                });
+            } catch (RuntimeException exception) {
+                mapPreparationInProgress = false;
+                reportMapPreparationFailure(host, exception);
+            }
+        }
+
+        private void reportMapPreparationFailure(
+                Player host,
+                RuntimeException exception) {
+            plugin.getLogger().log(
+                    Level.SEVERE,
+                    "Could not prepare Containment map " + map.id(),
+                    exception);
+            mapCopied = false;
+            clearCopiedMap();
+            if (host.isOnline()) {
+                host.sendMessage(
+                        Component.text(
+                                "Containment could not start because its map is unavailable.",
+                                NamedTextColor.RED));
+            }
         }
 
         private void assignRolesToParticipants() {
@@ -3972,8 +4037,15 @@ public final class ContainmentLobbyType extends LobbyType {
                                     player.getName());
                 }
             }
-            map.removeFrom(mapWorld);
-            for (Entity entity : mapWorld.getEntities()) {
+            var bounds = map.bounds();
+            BoundingBox mapArea = new BoundingBox(
+                    bounds.min().x(),
+                    bounds.min().y(),
+                    bounds.min().z(),
+                    bounds.max().x() + 1.0,
+                    bounds.max().y() + 1.0,
+                    bounds.max().z() + 1.0);
+            for (Entity entity : mapWorld.getNearbyEntities(mapArea)) {
                 if (!(entity instanceof Player))
                     entity.remove();
             }
