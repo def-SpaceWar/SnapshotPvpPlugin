@@ -62,12 +62,6 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
     }
 
     @Override
-    public void copyTo(World targetWorld) {
-        World sourceWorld = getSourceWorld();
-        copyBlocksTo(sourceWorld, targetWorld);
-        setMapWorldSpawn(sourceWorld, targetWorld);
-    }
-
     public World getSourceWorld() {
         World sourceWorld = Bukkit.getWorld(SOURCE_WORLD);
         if (sourceWorld == null) {
@@ -92,8 +86,11 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
         return sourceWorld;
     }
 
+    @Override
     public void copyBlocksTo(World sourceWorld, World targetWorld) {
-        GameMapUtil.cloneMap(
+        // FAWE-only copy: entity cleanup and chunk loading are done on the main
+        // thread by ContainmentMapStage before this runs asynchronously.
+        GameMapUtil.copyRegion(
             sourceWorld,
             WORLD_MIN,
             WORLD_MAX,
@@ -102,6 +99,7 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
         );
     }
 
+    @Override
     public void setMapWorldSpawn(World sourceWorld, World targetWorld) {
         Location sourceSpawn = sourceWorld.getSpawnLocation();
         targetWorld.setSpawnLocation(
@@ -114,11 +112,6 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
                 sourceSpawn.getPitch()
             )
         );
-    }
-
-    @Override
-    public void removeFrom(World mapWorld) {
-        GameMapUtil.removeMap(WORLD_MIN, WORLD_MAX, mapWorld, WORLD_MIN);
     }
 
     @Override

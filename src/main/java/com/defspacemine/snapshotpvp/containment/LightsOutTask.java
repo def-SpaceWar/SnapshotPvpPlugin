@@ -137,17 +137,23 @@ public final class LightsOutTask implements ContainmentTask {
     }
 
     private void triggerBlackout(ContainmentTaskContext context) {
-        try {
-            turnOffMapLamps();
-        } catch (IllegalStateException exception) {
-            SnapshotPvpPlugin.instance.getLogger().log(
-                Level.SEVERE,
-                "Could not turn off containment map lamps for Lights Out",
-                exception
-            );
-            context.fail();
-            return;
-        }
+        // The lamp sweep covers the whole map (~340k blocks). FAWE handles it off
+        // the main thread, so completing the task no longer stalls the server.
+        World world = mapWorld;
+        Bukkit.getScheduler().runTaskAsynchronously(
+            SnapshotPvpPlugin.instance,
+            () -> {
+                try {
+                    turnOffMapLamps(world);
+                } catch (RuntimeException exception) {
+                    SnapshotPvpPlugin.instance.getLogger().log(
+                        Level.SEVERE,
+                        "Could not turn off containment map lamps for Lights Out",
+                        exception
+                    );
+                }
+            }
+        );
 
         BossBar blackoutBossBar = Bukkit.createBossBar(
             "Lights Out!",
@@ -227,18 +233,19 @@ public final class LightsOutTask implements ContainmentTask {
             powerable.isPowered();
     }
 
-    private void turnOffMapLamps() {
+    /** FAWE only; safe to run off the main thread. */
+    private static void turnOffMapLamps(World world) {
         BlockVector3 min = LaboratoryContainmentMap.WORLD_MIN;
         BlockVector3 max = LaboratoryContainmentMap.WORLD_MAX;
         CuboidRegion region = new CuboidRegion(
-            BukkitAdapter.adapt(mapWorld),
+            BukkitAdapter.adapt(world),
             min,
             max
         );
         try (
             EditSession editSession = WorldEdit.getInstance()
                 .newEditSessionBuilder()
-                .world(BukkitAdapter.adapt(mapWorld))
+                .world(BukkitAdapter.adapt(world))
                 .build()
         ) {
             Mask redstoneLamps = new BlockTypeMask(

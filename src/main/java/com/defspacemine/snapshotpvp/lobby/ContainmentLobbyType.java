@@ -15,14 +15,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.DyeColor;
-import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -36,9 +37,11 @@ import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
@@ -87,11 +90,7 @@ import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 import org.bukkit.scoreboard.Team.Option;
 import org.bukkit.scoreboard.Team.OptionStatus;
-import org.bukkit.util.BoundingBox;
-import org.bukkit.util.RayTraceResult;
-import org.bukkit.util.Vector;
 
-import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.math.BlockVector3;
 
 import com.defspacemine.snapshotpvp.BlindnessVisibilityListener;
@@ -99,6 +98,9 @@ import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 import com.defspacemine.snapshotpvp.containment.ContainmentAlignment;
 import com.defspacemine.snapshotpvp.containment.ContainmentKit;
 import com.defspacemine.snapshotpvp.containment.ContainmentKits;
+import com.defspacemine.snapshotpvp.containment.ContainmentLineOfSight;
+import com.defspacemine.snapshotpvp.containment.ContainmentMap;
+import com.defspacemine.snapshotpvp.containment.ContainmentMapStage;
 import com.defspacemine.snapshotpvp.containment.ContainmentMinimap;
 import com.defspacemine.snapshotpvp.containment.ContainmentRole;
 import com.defspacemine.snapshotpvp.containment.ContainmentTaskManager;
@@ -132,6 +134,10 @@ public final class ContainmentLobbyType extends LobbyType {
     private static final int SUSPICIOUS_STEW_ABILITY_DURATION_TICKS = 10 * 20;
     private static final int INFECTED_COOLDOWN_TICKS = 60 * 20;
     private static final float DEFAULT_WALK_SPEED = 0.2f;
+    private static final int START_COUNTDOWN_TICKS = 5 * 20;
+    private static final Component SIDEBAR_TITLE = Component
+            .text("---- CONTAINMENT ----", NamedTextColor.GOLD)
+            .decorate(TextDecoration.BOLD);
     private static final NamespacedKey MENU_ACTION = new NamespacedKey(
             "snapshotpvp",
             "containment_menu");
@@ -175,16 +181,29 @@ public final class ContainmentLobbyType extends LobbyType {
         return lobby != null && lobby.shouldLimitVisibility(viewer);
     }
 
-    public static Set<UUID> getEntitiesInLineOfSight(Player viewer) {
+    /**
+     * Returns a test for the entities line of sight hides from the viewer, or
+     * null when the viewer's vision is not limited. Each test is a set lookup;
+     * the visible set itself is recomputed at most every couple of ticks.
+     */
+    public static Predicate<Entity> lineOfSightHiddenFilter(Player viewer) {
         ContainmentLobbyInstance lobby = PLAYER_LOBBIES.get(
                 viewer.getUniqueId());
         if (lobby == null || !lobby.shouldLimitVisibility(viewer))
-            return Set.of();
-        return lobby.getEntitiesInLineOfSight(viewer);
+            return null;
+        ContainmentLineOfSight lineOfSight = lobby.lineOfSight;
+        Set<UUID> visible = lineOfSight.visibleEntities(viewer);
+        return entity -> !entity.equals(viewer) &&
+                lineOfSight.isRelevant(entity) &&
+                !visible.contains(entity.getUniqueId());
     }
 
-    public static boolean canSeeInLineOfSight(Player viewer, Entity entity) {
-        return getEntitiesInLineOfSight(viewer).contains(entity.getUniqueId());
+    public static boolean isHiddenByLineOfSight(Player viewer, Entity entity) {
+        ContainmentLobbyInstance lobby = PLAYER_LOBBIES.get(
+                viewer.getUniqueId());
+        return lobby != null &&
+                lobby.shouldLimitVisibility(viewer) &&
+                lobby.lineOfSight.isHidden(viewer, entity);
     }
 
     public static void restoreGhostStateOnJoin(Player player) {
@@ -442,7 +461,11 @@ public final class ContainmentLobbyType extends LobbyType {
         private World mapWorld;
         private final UUID lobbyId;
         private final PerViewerGlowPacketSender glowPacketSender = new PerViewerGlowPacketSender(plugin);
-        private final LaboratoryContainmentMap map = new LaboratoryContainmentMap();
+        private final ContainmentMap map = new LaboratoryContainmentMap();
+        private final ContainmentLineOfSight lineOfSight = new ContainmentLineOfSight(
+                map.bounds(),
+                this::isLineOfSightRelevant);
+        private final ContainmentMapStage mapStage;
         private ContainmentMinimap minimap;
         private final Set<ContainmentRole> enabledRoles = EnumSet.allOf(
                 ContainmentRole.class);
@@ -485,14 +508,19 @@ public final class ContainmentLobbyType extends LobbyType {
         private final Map<UUID, Location> meetingReturnLocations = new HashMap<>();
         private final Set<UUID> factionGlowTargets = new HashSet<>();
         private final Map<UUID, Boolean> originalFactionGlowStates = new HashMap<>();
+        /** Per viewer, the targets currently shown glowing through packets. */
+        private final Map<UUID, Set<UUID>> sentFactionGlows = new HashMap<>();
+        private final Map<UUID, SidebarState> sidebarStates = new HashMap<>();
+        private final Map<UUID, TablistState> tablistStates = new HashMap<>();
+        private final Map<BossBar, String> bossBarTitles = new WeakHashMap<>();
 
         private UUID hostId;
         private ContainmentTaskManager taskManager;
         private boolean started;
         private boolean rolesAssigned;
         private boolean meeting;
-        private boolean mapCopied;
-        private boolean mapPreparationInProgress;
+        /** True from pressing Start until the game begins or the start is cancelled. */
+        private boolean startPending;
         private boolean managerShuttingDown;
         private boolean revealVotes;
         private int voteDurationSeconds = 30;
@@ -511,7 +539,8 @@ public final class ContainmentLobbyType extends LobbyType {
             this.world = world;
             this.lobbyId = world.getUID();
             this.mapWorldName = world.getName() + "_map";
-            this.mapWorld = loadMapWorld(mapWorldName);
+            this.mapStage = new ContainmentMapStage(plugin, map, mapWorldName);
+            this.mapWorld = mapStage.world();
             enabledRoles.remove(ContainmentRole.SCIENTIST);
             requestedCounts.put(ContainmentAlignment.INFECTED, 1);
             requestedCounts.put(ContainmentAlignment.THIRD_PARTY, 0);
@@ -531,18 +560,6 @@ public final class ContainmentLobbyType extends LobbyType {
                     mapWorldName,
                     this::updateContainmentScoreboard);
             SnapshotPvpPlugin.pluginManager.registerEvents(this, plugin);
-        }
-
-        private World loadMapWorld(String name) {
-            World loaded = Bukkit.getWorld(name);
-            if (loaded != null)
-                return loaded;
-            World created = Bukkit.createWorld(new WorldCreator(name));
-            if (created == null) {
-                throw new IllegalStateException(
-                        "Could not load or create Containment map world: " + name);
-            }
-            return created;
         }
 
         @Override
@@ -605,6 +622,7 @@ public final class ContainmentLobbyType extends LobbyType {
 
         private void updateTablist(Player viewer) {
             if (PLAYER_LOBBIES.get(viewer.getUniqueId()) != this) {
+                tablistStates.remove(viewer.getUniqueId());
                 GlobalTablistManager.setDefaultTablist(viewer);
                 return;
             }
@@ -670,135 +688,89 @@ public final class ContainmentLobbyType extends LobbyType {
                         .append(Component.text(phase, NamedTextColor.YELLOW));
             }
 
-            viewer.sendPlayerListHeaderAndFooter(header, footer.build());
+            // Runs every 5 ticks per player; only send a packet when it changed.
+            TablistState state = new TablistState(header, footer.build());
+            if (state.equals(tablistStates.put(viewer.getUniqueId(), state)))
+                return;
+            viewer.sendPlayerListHeaderAndFooter(state.header(), state.footer());
         }
 
         private void updateContainmentScoreboard(Player viewer) {
             if (PLAYER_LOBBIES.get(viewer.getUniqueId()) != this ||
                     !started) {
+                sidebarStates.remove(viewer.getUniqueId());
                 viewer.setScoreboard(
                         Bukkit.getScoreboardManager().getMainScoreboard());
                 return;
             }
 
+            // Also keeps this viewer's copies of the name-colour teams in sync.
             Scoreboard board = GlobalScoreboardManager.makeNewScoreboard(
                     viewer,
                     viewer.getWorld().getPlayers());
+            List<String> lines = containmentSidebarLines(viewer);
             Objective objective = board.getObjective("continfo");
+            SidebarState previous = sidebarStates.get(viewer.getUniqueId());
+            // Runs every 5 ticks per player; rebuilding means a reset + set packet
+            // per line, so skip it unless a line actually changed.
+            if (objective != null &&
+                    previous != null &&
+                    previous.board() == board &&
+                    previous.lines().equals(lines))
+                return;
+
             if (objective == null) {
                 objective = board.registerNewObjective(
                         "continfo",
                         Criteria.DUMMY,
-                        Component.text("---- CONTAINMENT ----", NamedTextColor.GOLD)
-                                .decorate(TextDecoration.BOLD));
+                        SIDEBAR_TITLE);
             }
-            objective.displayName(
-                    Component.text("---- CONTAINMENT ----", NamedTextColor.GOLD)
-                            .decorate(TextDecoration.BOLD));
+            objective.displayName(SIDEBAR_TITLE);
             objective.setDisplaySlot(DisplaySlot.SIDEBAR);
             for (String entry : new ArrayList<>(board.getEntries())) {
                 objective.getScore(entry).resetScore();
             }
-
             int score = 15;
+            for (String line : lines) {
+                GlobalScoreboardManager.setHiddenScore(objective, line, score--);
+            }
+            sidebarStates.put(viewer.getUniqueId(), new SidebarState(board, lines));
+        }
+
+        private List<String> containmentSidebarLines(Player viewer) {
+            List<String> lines = new ArrayList<>();
             ContainmentRole role = roles.get(viewer.getUniqueId());
             if (role == null) {
-                setContainmentScoreLine(
-                        objective,
-                        ChatColor.YELLOW,
-                        "Waiting for role",
-                        score--);
-                setContainmentScoreLine(
-                        objective,
-                        ChatColor.GRAY,
-                        "Roles are assigned shortly",
-                        score--);
-                return;
+                lines.add(ChatColor.YELLOW + "Waiting for role");
+                lines.add(ChatColor.GRAY + "Roles are assigned shortly");
+                return lines;
             }
 
-            setContainmentScoreLine(
-                    objective,
-                    role.chatColor(),
-                    role.displayName(),
-                    score--);
-            setContainmentScoreLine(
-                    objective,
-                    role.alignment().chatColor(),
-                    role.alignment().displayName(),
-                    score--);
-            setContainmentScoreLine(
-                    objective,
-                    role.chatColor(),
-                    " ",
-                    score--);
-            setContainmentScoreLine(
-                    objective,
-                    ChatColor.GOLD,
-                    "Your job",
-                    score--);
+            lines.add(role.chatColor() + role.displayName());
+            lines.add(role.alignment().chatColor() + role.alignment().displayName());
+            lines.add(role.chatColor() + " ");
+            lines.add(ChatColor.GOLD + "Your job");
             for (String line : roleGuidance(role, viewer.getUniqueId())) {
-                setContainmentScoreLine(
-                        objective,
-                        ChatColor.GRAY,
-                        line,
-                        score--);
+                lines.add(ChatColor.GRAY + line);
             }
             Optional<ContainmentTaskManager.TaskInfo> taskInfo = taskManager == null
                     ? Optional.empty()
                     : taskManager.taskInfoFor(viewer.getUniqueId());
             if (taskInfo.isPresent()) {
                 ContainmentTaskManager.TaskInfo task = taskInfo.get();
-                setContainmentScoreLine(
-                        objective,
-                        role.chatColor(),
-                        "   ",
-                        score--);
-                setContainmentScoreLine(
-                        objective,
-                        ChatColor.GOLD,
-                        "Your Task",
-                        score--);
-                setContainmentScoreLine(
-                        objective,
-                        ChatColor.YELLOW,
-                        task.name(),
-                        score--);
+                lines.add(role.chatColor() + "   ");
+                lines.add(ChatColor.GOLD + "Your Task");
+                lines.add(ChatColor.YELLOW + task.name());
                 for (String line : task.description()) {
-                    setContainmentScoreLine(
-                            objective,
-                            ChatColor.GRAY,
-                            line,
-                            score--);
+                    lines.add(ChatColor.GRAY + line);
                 }
             }
-            setContainmentScoreLine(
-                    objective,
-                    role.chatColor(),
-                    "  ",
-                    score--);
-            setContainmentScoreLine(
-                    objective,
-                    ChatColor.GOLD,
-                    "Win Condition",
-                    score--);
+            lines.add(role.chatColor() + "  ");
+            lines.add(ChatColor.GOLD + "Win Condition");
             for (String line : roleVictoryCondition(role)) {
-                setContainmentScoreLine(
-                        objective,
-                        ChatColor.WHITE,
-                        line,
-                        score--);
+                lines.add(ChatColor.WHITE + line);
             }
-        }
-
-        private void setContainmentScoreLine(
-                Objective objective,
-                ChatColor color,
-                String text,
-                int score) {
-            GlobalScoreboardManager.setHiddenScore(
-                    objective,
-                    color + text,
-                    score);
+            return lines;
         }
 
         private List<String> roleGuidance(
@@ -906,8 +878,7 @@ public final class ContainmentLobbyType extends LobbyType {
         @Override
         public void onLeaveLobby(Player player) {
             UUID playerId = player.getUniqueId();
-            if (startCountdownTicksRemaining > 0 &&
-                    playerId.equals(hostId)) {
+            if (startPending && playerId.equals(hostId)) {
                 cancelStartCountdown();
             }
             if (voteBar != null)
@@ -915,6 +886,10 @@ public final class ContainmentLobbyType extends LobbyType {
             if (startCountdownBar != null)
                 startCountdownBar.removePlayer(player);
             PLAYER_LOBBIES.remove(playerId, this);
+            lineOfSight.forget(playerId);
+            sentFactionGlows.remove(playerId);
+            sidebarStates.remove(playerId);
+            tablistStates.remove(playerId);
             map.stopCrawling(player);
             boolean wasParticipant = participants.contains(playerId);
             if (wasParticipant) {
@@ -956,8 +931,7 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onQuit(PlayerQuitEvent event) {
             Player player = event.getPlayer();
             UUID playerId = player.getUniqueId();
-            if (startCountdownTicksRemaining > 0 &&
-                    playerId.equals(hostId)) {
+            if (startPending && playerId.equals(hostId)) {
                 cancelStartCountdown();
             }
             if (PLAYER_LOBBIES.get(playerId) != this ||
@@ -1040,20 +1014,22 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void updateFactionGlows() {
+            if (mapWorld == null)
+                return;
             List<Player> viewers = mapWorld.getPlayers();
-            List<Player> participantsInMap = mapWorld
-                    .getPlayers()
-                    .stream()
-                    .filter(this::isMatchParticipant)
-                    .toList();
+            List<Player> participantsInMap = new ArrayList<>();
             Set<UUID> currentTargets = new HashSet<>();
-            for (Player target : participantsInMap) {
+            for (Player target : viewers) {
+                if (!isMatchParticipant(target))
+                    continue;
                 UUID targetId = target.getUniqueId();
+                participantsInMap.add(target);
                 currentTargets.add(targetId);
                 originalFactionGlowStates.putIfAbsent(
                         targetId,
                         target.isGlowing());
-                target.setGlowing(false);
+                if (target.isGlowing())
+                    target.setGlowing(false);
             }
 
             for (UUID previousTarget : Set.copyOf(factionGlowTargets)) {
@@ -1076,20 +1052,40 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             factionGlowTargets.addAll(currentTargets);
 
-            for (Player target : participantsInMap) {
-                if (!currentTargets.contains(target.getUniqueId()))
-                    continue;
-                for (Player viewer : viewers) {
-                    glowPacketSender.setGlowing(
-                            viewer,
-                            target,
-                            hasGlobalVision(viewer));
+            // Viewers with faction vision see every participant outlined. Their
+            // packets are re-sent each update because any real metadata update of a
+            // target (sneaking, sprinting...) overwrites the client-side glow flag.
+            // Everyone else already sees the real flags (glow off), so they only
+            // need a single packet when they lose the outline.
+            for (Player viewer : viewers) {
+                UUID viewerId = viewer.getUniqueId();
+                boolean vision = hasGlobalVision(viewer);
+                Set<UUID> sent = sentFactionGlows.get(viewerId);
+                if (sent == null) {
+                    if (!vision)
+                        continue;
+                    sent = new HashSet<>();
+                    sentFactionGlows.put(viewerId, sent);
                 }
+                sent.retainAll(currentTargets);
+                for (Player target : participantsInMap) {
+                    if (vision) {
+                        glowPacketSender.setGlowing(viewer, target, true);
+                        sent.add(target.getUniqueId());
+                    } else if (sent.remove(target.getUniqueId())) {
+                        glowPacketSender.setGlowing(viewer, target, false);
+                    }
+                }
+                if (sent.isEmpty())
+                    sentFactionGlows.remove(viewerId);
             }
         }
 
         private void clearFactionGlows() {
-            List<Player> viewers = mapWorld.getPlayers();
+            sentFactionGlows.clear();
+            List<Player> viewers = mapWorld == null
+                    ? List.of()
+                    : mapWorld.getPlayers();
             for (Map.Entry<UUID, Boolean> original : originalFactionGlowStates.entrySet()) {
                 Player target = Bukkit.getPlayer(original.getKey());
                 if (target == null)
@@ -1364,6 +1360,11 @@ public final class ContainmentLobbyType extends LobbyType {
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onCombatRestrictions(EntityDamageEvent event) {
+            // Fires for every damage event on the server; bodies and participants
+            // only ever exist in this lobby's worlds.
+            World damagedWorld = event.getEntity().getWorld();
+            if (!damagedWorld.equals(mapWorld) && !damagedWorld.equals(world))
+                return;
             Player victim = event.getEntity() instanceof Player player
                     ? player
                     : null;
@@ -1608,6 +1609,23 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             return !rolesAssigned ||
                     alignmentOf(viewer) == ContainmentAlignment.SCIENTIST;
+        }
+
+        /**
+         * Entities line of sight may hide: players, creatures, bodies and
+         * projectiles in flight. Static decoration (item frames, paintings,
+         * displays, decorative armor stands) is always visible.
+         */
+        private boolean isLineOfSightRelevant(Entity entity) {
+            if (entity instanceof Player)
+                return true;
+            if (entity instanceof ArmorStand)
+                return isBodyEntity(entity);
+            if (entity instanceof LivingEntity)
+                return true;
+            if (entity instanceof AbstractArrow arrow)
+                return !arrow.isInBlock();
+            return entity instanceof Projectile;
         }
 
         private boolean isPreGameLobbyPlayer(Player player) {
@@ -1997,8 +2015,6 @@ public final class ContainmentLobbyType extends LobbyType {
             managerShuttingDown = true;
             endGame(null, false);
             destroyTaskManager();
-            if (!mapPreparationInProgress)
-                clearCopiedMap();
             if (minimap != null) {
                 minimap.destroy();
                 minimap = null;
@@ -2014,8 +2030,10 @@ public final class ContainmentLobbyType extends LobbyType {
                 restoreLobbyPlayerVisibility(player);
             }
             updateLobbyTabVisibility();
-            if (!mapPreparationInProgress)
-                unloadMapWorld();
+            lineOfSight.clear();
+            // Clears leftovers and unloads the map world once any running paste ends.
+            mapStage.destroy();
+            mapWorld = null;
             org.bukkit.event.HandlerList.unregisterAll(this);
         }
 
@@ -2594,17 +2612,21 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void startGame(Player host) {
-            if (
-                    !isHost(host) ||
-                            started ||
-                            mapPreparationInProgress ||
-                            startCountdownTicksRemaining > 0
-            )
+            if (!isHost(host) || started || startPending)
                 return;
             if (!validateStartRequirements(host))
                 return;
+            // Paste the map in the background while the countdown runs.
+            try {
+                mapStage.prepare();
+            } catch (RuntimeException exception) {
+                reportMapPreparationFailure(host, exception);
+                return;
+            }
+            mapWorld = mapStage.world();
 
-            startCountdownTicksRemaining = 5 * 20;
+            startPending = true;
+            startCountdownTicksRemaining = START_COUNTDOWN_TICKS;
             startCountdownBar = Bukkit.createBossBar(
                     "Containment starts in 00:05",
                     BarColor.YELLOW,
@@ -2638,7 +2660,7 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void tickStartCountdown() {
-            if (startCountdownTicksRemaining <= 0)
+            if (!startPending)
                 return;
             Player host = hostId == null ? null : Bukkit.getPlayer(hostId);
             if (host == null || !isHost(host)) {
@@ -2646,31 +2668,45 @@ public final class ContainmentLobbyType extends LobbyType {
                 return;
             }
 
-            startCountdownTicksRemaining--;
-            if (startCountdownTicksRemaining <= 0) {
-                cancelStartCountdown();
-                beginGame(host);
+            if (startCountdownTicksRemaining > 0)
+                startCountdownTicksRemaining--;
+            if (startCountdownTicksRemaining > 0) {
+                updateStartCountdownBar();
                 return;
             }
-            updateStartCountdownBar();
+            // Countdown over: begin as soon as the background paste is done.
+            switch (mapStage.state()) {
+                case READY -> {
+                    cancelStartCountdown();
+                    beginGame(host);
+                }
+                case PREPARING -> updateStartCountdownBar();
+                default -> {
+                    cancelStartCountdown();
+                    reportMapPreparationFailure(host, mapStage.lastFailure());
+                }
+            }
         }
 
         private void updateStartCountdownBar() {
             if (startCountdownBar == null)
                 return;
+            if (startCountdownTicksRemaining <= 0) {
+                setBarTitle(startCountdownBar, "Preparing the map...");
+                setBarProgress(startCountdownBar, 1);
+                return;
+            }
             int seconds = (startCountdownTicksRemaining + 19) / 20;
-            startCountdownBar.setTitle(
+            setBarTitle(
+                    startCountdownBar,
                     String.format("Containment starts in 00:%02d", seconds));
-            startCountdownBar.setProgress(
-                    Math.max(
-                            0,
-                            Math.min(
-                                    1,
-                                    (double) startCountdownTicksRemaining /
-                                            (5 * 20))));
+            setBarProgress(
+                    startCountdownBar,
+                    (double) startCountdownTicksRemaining / START_COUNTDOWN_TICKS);
         }
 
         private void cancelStartCountdown() {
+            startPending = false;
             startCountdownTicksRemaining = 0;
             if (startCountdownBar != null) {
                 startCountdownBar.removeAll();
@@ -2679,33 +2715,19 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void beginGame(Player host) {
-            if (!isHost(host) || started || mapPreparationInProgress)
+            if (!isHost(host) || started)
                 return;
             if (!validateStartRequirements(host))
                 return;
-            List<Player> roster = getPlayers();
-
-            if (mapWorld == null) {
-                try {
-                    mapWorld = loadMapWorld(mapWorldName);
-                } catch (IllegalStateException exception) {
-                    plugin.getLogger().log(
-                            Level.SEVERE,
-                            "Could not reload Containment map world " +
-                                    mapWorldName,
-                            exception);
-                    host.sendMessage(
-                            Component.text(
-                                    "Containment could not start because its map world is unavailable.",
-                                    NamedTextColor.RED));
-                    return;
-                }
-            }
-
-            if (!mapCopied) {
-                prepareMapForStart(host);
+            if (!mapStage.isReady()) {
+                host.sendMessage(
+                        Component.text(
+                                "The Containment map is not ready yet.",
+                                NamedTextColor.RED));
                 return;
             }
+            mapWorld = mapStage.world();
+            List<Player> roster = getPlayers();
 
             List<ContainmentKit> availableKits = ContainmentKits.all();
             if (availableKits.isEmpty()) {
@@ -2723,7 +2745,6 @@ public final class ContainmentLobbyType extends LobbyType {
                 }
             } catch (IllegalStateException exception) {
                 plugin.getLogger().severe(exception.getMessage());
-                clearCopiedMap();
                 host.sendMessage(
                         Component.text(
                                 "Containment could not start because a kit shulker is missing or invalid.",
@@ -2765,7 +2786,6 @@ public final class ContainmentLobbyType extends LobbyType {
                                 map.id() +
                                 ": " +
                                 exception.getMessage());
-                clearCopiedMap();
                 host.sendMessage(
                         Component.text(
                                 "Containment could not start because its task configuration is invalid.",
@@ -2776,8 +2796,10 @@ public final class ContainmentLobbyType extends LobbyType {
                 minimap = new ContainmentMinimap(
                         mapWorld,
                         map.bounds(),
+                        map.id(),
                         this::taskCoordinatesFor);
             }
+            mapStage.markInUse();
             roles.clear();
             psycopathTargets.clear();
             participants.clear();
@@ -2873,68 +2895,17 @@ public final class ContainmentLobbyType extends LobbyType {
                             NamedTextColor.YELLOW));
         }
 
-        private void prepareMapForStart(Player host) {
-            World sourceWorld;
-            World targetWorld = mapWorld;
-            try {
-                sourceWorld = map.getSourceWorld();
-            } catch (IllegalStateException exception) {
-                reportMapPreparationFailure(host, exception);
-                return;
-            }
-
-            clearCopiedMap();
-            mapPreparationInProgress = true;
-            host.sendMessage(
-                    Component.text(
-                            "Preparing the Containment map...",
-                            NamedTextColor.YELLOW));
-            try {
-                TaskManager.taskManager().async(() -> {
-                    try {
-                        map.removeFrom(targetWorld);
-                        map.copyBlocksTo(sourceWorld, targetWorld);
-                        Bukkit.getScheduler().runTask(plugin, () -> {
-                            mapPreparationInProgress = false;
-                            if (managerShuttingDown) {
-                                clearCopiedMap();
-                                unloadMapWorld();
-                                return;
-                            }
-                            if (mapWorld != targetWorld)
-                                return;
-                            try {
-                                map.setMapWorldSpawn(sourceWorld, targetWorld);
-                                mapCopied = true;
-                                beginGame(host);
-                            } catch (RuntimeException exception) {
-                                reportMapPreparationFailure(host, exception);
-                            }
-                        });
-                    } catch (RuntimeException exception) {
-                        Bukkit.getScheduler().runTask(plugin, () -> {
-                            mapPreparationInProgress = false;
-                            reportMapPreparationFailure(host, exception);
-                            if (managerShuttingDown)
-                                unloadMapWorld();
-                        });
-                    }
-                });
-            } catch (RuntimeException exception) {
-                mapPreparationInProgress = false;
-                reportMapPreparationFailure(host, exception);
-            }
-        }
-
+        /** The stage already logged background failures; this logs immediate ones and tells the host. */
         private void reportMapPreparationFailure(
                 Player host,
-                RuntimeException exception) {
-            plugin.getLogger().log(
-                    Level.SEVERE,
-                    "Could not prepare Containment map " + map.id(),
-                    exception);
-            mapCopied = false;
-            clearCopiedMap();
+                Throwable failure) {
+            if (failure instanceof RuntimeException immediate &&
+                    mapStage.lastFailure() != immediate) {
+                plugin.getLogger().log(
+                        Level.SEVERE,
+                        "Could not prepare Containment map " + map.id(),
+                        immediate);
+            }
             if (host.isOnline()) {
                 host.sendMessage(
                         Component.text(
@@ -3694,6 +3665,8 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void tickAbilityBossBars() {
+            if (activeAbilityBossBars.isEmpty())
+                return;
             for (Map.Entry<UUID, AbilityBossBarState> entry : new ArrayList<>(
                     activeAbilityBossBars.entrySet())) {
                 UUID playerId = entry.getKey();
@@ -3707,17 +3680,12 @@ public final class ContainmentLobbyType extends LobbyType {
                     continue;
                 }
                 int secondsRemaining = (ticksRemaining + 19) / 20;
-                state.bar().setTitle(
-                        state.abilityName() +
-                                " ends in " +
-                                secondsRemaining +
-                                "s");
-                state.bar().setProgress(
-                        Math.max(
-                                0,
-                                Math.min(
-                                        1,
-                                        (double) ticksRemaining / state.durationTicks())));
+                setBarTitle(
+                        state.bar(),
+                        state.abilityName() + " ends in " + secondsRemaining + "s");
+                setBarProgress(
+                        state.bar(),
+                        (double) ticksRemaining / state.durationTicks());
             }
         }
 
@@ -3752,6 +3720,8 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void tickSuspiciousTrails() {
+            if (suspiciousTrailUntil.isEmpty() && suspiciousTrail.isEmpty())
+                return;
             suspiciousTrailUntil.entrySet().removeIf(entry -> {
                 Player source = Bukkit.getPlayer(entry.getKey());
                 return entry.getValue() <= gameTick ||
@@ -3775,8 +3745,17 @@ public final class ContainmentLobbyType extends LobbyType {
                 }
             }
             suspiciousTrail.removeIf(point -> point.expiresAtTick() <= gameTick);
+            if (suspiciousTrail.isEmpty())
+                return;
+            // Resolve alive players and their positions once per tick instead of
+            // rebuilding the list for every trail point (up to ~200 per stew).
+            List<Player> targets = alivePlayers();
+            List<Location> targetLocations = new ArrayList<>(targets.size());
+            for (Player target : targets)
+                targetLocations.add(target.getLocation());
+            boolean showParticles = gameTick % 4 == 0;
             for (TrailPoint point : suspiciousTrail) {
-                if (gameTick % 4 == 0) {
+                if (showParticles) {
                     point.location()
                             .getWorld()
                             .spawnParticle(
@@ -3788,8 +3767,9 @@ public final class ContainmentLobbyType extends LobbyType {
                                     0.1,
                                     0);
                 }
-                for (Player target : alivePlayers()) {
-                    if (target.getLocation().distanceSquared(point.location()) <= 0.36 &&
+                for (int index = 0; index < targets.size(); index++) {
+                    Player target = targets.get(index);
+                    if (targetLocations.get(index).distanceSquared(point.location()) <= 0.36 &&
                             !target.getUniqueId().equals(point.ownerId()))
                         killPlayer(target, Bukkit.getPlayer(point.ownerId()));
                 }
@@ -3801,45 +3781,53 @@ public final class ContainmentLobbyType extends LobbyType {
                 return;
             if (!rolesAssigned) {
                 int seconds = Math.max(0, (spreadTicksRemaining + 19) / 20);
-                elevatorBar.setProgress(
-                        Math.max(
-                                0,
-                                Math.min(
-                                        1,
-                                        (double) spreadTicksRemaining /
-                                                ROLE_ASSIGNMENT_DELAY_TICKS)));
-                elevatorBar.setTitle(
+                setBarProgress(
+                        elevatorBar,
+                        (double) spreadTicksRemaining / ROLE_ASSIGNMENT_DELAY_TICKS);
+                setBarTitle(
+                        elevatorBar,
                         String.format("Roles assigned in 00:%02d", seconds));
                 return;
             }
-            elevatorBar.setProgress(
-                    Math.max(
-                            0,
-                            Math.min(
-                                    1,
-                                    (double) roundTicksRemaining /
-                                            (gameDurationMinutes * TICKS_PER_MINUTE))));
+            setBarProgress(
+                    elevatorBar,
+                    (double) roundTicksRemaining /
+                            (gameDurationMinutes * TICKS_PER_MINUTE));
             int seconds = Math.max(0, roundTicksRemaining / 20);
-            elevatorBar.setTitle(
+            setBarTitle(
+                    elevatorBar,
                     String.format(
                             "Elevator arrival: %02d:%02d",
                             seconds / 60,
                             seconds % 60));
         }
 
+        /** CraftBossBar#setTitle broadcasts a packet on every call; skip unchanged titles. */
+        private void setBarTitle(BossBar bar, String title) {
+            if (!title.equals(bossBarTitles.put(bar, title)))
+                bar.setTitle(title);
+        }
+
+        /** Progress changes every tick; send it in 1% steps (clients smooth it) and at the ends. */
+        private void setBarProgress(BossBar bar, double progress) {
+            double clamped = Math.max(0, Math.min(1, progress));
+            double current = bar.getProgress();
+            if (Math.abs(current - clamped) >= 0.01 ||
+                    ((clamped == 0 || clamped == 1) && current != clamped))
+                bar.setProgress(clamped);
+        }
+
         private void updateVoteBar() {
             if (voteBar == null)
                 return;
             int seconds = Math.max(0, (meetingTicksRemaining + 19) / 20);
-            voteBar.setTitle(
+            setBarTitle(
+                    voteBar,
                     String.format("Voting ends in 00:%02d", seconds));
-            voteBar.setProgress(
-                    Math.max(
-                            0,
-                            Math.min(
-                                    1,
-                                    (double) meetingTicksRemaining /
-                                            Math.max(1, voteDurationSeconds * 20))));
+            setBarProgress(
+                    voteBar,
+                    (double) meetingTicksRemaining /
+                            Math.max(1, voteDurationSeconds * 20));
         }
 
         private void checkWinConditions() {
@@ -3931,9 +3919,9 @@ public final class ContainmentLobbyType extends LobbyType {
                 boolean announce,
                 String winnerTitle) {
             cancelStartCountdown();
-            if (!started && bodies.isEmpty() && !mapCopied)
+            boolean mapInUse = mapStage.state() == ContainmentMapStage.State.IN_USE;
+            if (!started && bodies.isEmpty() && !mapInUse)
                 return;
-            boolean shouldRemoveMap = started || mapCopied;
             clearFactionGlows();
             if (announce && winner != null) {
                 Component title = Component.text(
@@ -3971,9 +3959,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 body.entity.remove();
             bodies.clear();
             bodyCountdownSeconds.clear();
-            map.openMeetingRoom(mapWorld);
-            if (shouldRemoveMap)
-                clearCopiedMap();
+            evacuateMapWorld();
             for (UUID id : new HashSet<>(participants)) {
                 Player player = Bukkit.getPlayer(id);
                 if (player != null) {
@@ -4026,15 +4012,17 @@ public final class ContainmentLobbyType extends LobbyType {
             originallyHiddenFrom.clear();
             nameTeams.clear();
             previousTeams.clear();
-            if (minimap != null) {
-                minimap.destroy();
-                minimap = null;
-            }
-            unloadMapWorld();
+            lineOfSight.clear();
+            // Everyone is out of the map: remove what the game left behind (task
+            // mobs, chamber animals...). The blocks stay; the next start pastes a
+            // fresh copy over them, so there is no need to clear or unload the world.
+            if (mapInUse)
+                mapStage.release();
         }
 
-        private void clearCopiedMap() {
-            if (mapWorld == null) return;
+        private void evacuateMapWorld() {
+            if (mapWorld == null)
+                return;
             for (Player player : mapWorld.getPlayers()) {
                 if (!player.teleport(world.getSpawnLocation())) {
                     plugin.getLogger().warning(
@@ -4042,31 +4030,6 @@ public final class ContainmentLobbyType extends LobbyType {
                                     player.getName());
                 }
             }
-            var bounds = map.bounds();
-            BoundingBox mapArea = new BoundingBox(
-                    bounds.min().x(),
-                    bounds.min().y(),
-                    bounds.min().z(),
-                    bounds.max().x() + 1.0,
-                    bounds.max().y() + 1.0,
-                    bounds.max().z() + 1.0);
-            for (Entity entity : mapWorld.getNearbyEntities(mapArea)) {
-                if (!(entity instanceof Player))
-                    entity.remove();
-            }
-            mapCopied = false;
-        }
-
-        private void unloadMapWorld() {
-            if (mapWorld == null) return;
-            if (!Bukkit.unloadWorld(mapWorld, true)) {
-                plugin.getLogger().severe(
-                        "Could not unload Containment map world " +
-                                mapWorldName +
-                                "; it will remain loaded.");
-                return;
-            }
-            mapWorld = null;
         }
 
         private Optional<BlockVector3> taskCoordinatesFor(UUID playerId) {
@@ -4084,7 +4047,7 @@ public final class ContainmentLobbyType extends LobbyType {
 
         private void restorePlayer(Player player) {
             UUID id = player.getUniqueId();
-            activeDisguises.remove(id);
+            boolean wasDisguised = activeDisguises.remove(id) != null;
             SuspiciousStewState suspiciousStew = activeSuspiciousStews.remove(
                     id);
             if (suspiciousStew != null) {
@@ -4124,9 +4087,13 @@ public final class ContainmentLobbyType extends LobbyType {
                 oldTeam.addEntry(originalName);
             }
             if (hasMatchSnapshot) {
-                setPlayerProfileAndRefresh(
-                        player,
-                        originalProfile.clone());
+                // Setting a profile makes Paper re-send the player to everyone and
+                // respawn them client-side; only do it if a disguise changed it.
+                if (wasDisguised) {
+                    setPlayerProfileAndRefresh(
+                            player,
+                            originalProfile.clone());
+                }
                 Set<UUID> hiddenFrom = originallyHiddenFrom.getOrDefault(
                         id,
                         Set.of());
@@ -4212,151 +4179,6 @@ public final class ContainmentLobbyType extends LobbyType {
                     .toList();
         }
 
-        private Set<UUID> getEntitiesInLineOfSight(Player viewer) {
-            Set<UUID> visibleEntities = new HashSet<>();
-            Location eye = viewer.getEyeLocation();
-            Vector lookDirection = eye.getDirection().normalize();
-            int clientViewDistance = viewer.getClientViewDistance();
-            int viewDistance = clientViewDistance > 0
-                    ? Math.min(clientViewDistance, world.getViewDistance())
-                    : world.getViewDistance();
-            double maxDistance = Math.max(
-                    16,
-                    (double) viewDistance * 16);
-
-            Location thirdPersonBack = getThirdPersonCamera(
-                    eye,
-                    lookDirection.clone().multiply(-1));
-            Location thirdPersonFront = getThirdPersonCamera(
-                    eye,
-                    lookDirection);
-            for (Entity entity : mapWorld.getEntities()) {
-                if (entity.equals(viewer))
-                    continue;
-                if (isVisibleFromView(
-                        eye,
-                        lookDirection,
-                        entity,
-                        maxDistance) ||
-                        isVisibleFromView(
-                                thirdPersonBack,
-                                lookDirection,
-                                entity,
-                                maxDistance)
-                        ||
-                        isVisibleFromView(
-                                thirdPersonFront,
-                                lookDirection.clone().multiply(-1),
-                                entity,
-                                maxDistance))
-                    visibleEntities.add(entity.getUniqueId());
-            }
-            return visibleEntities;
-        }
-
-        private Location getThirdPersonCamera(
-                Location eye,
-                Vector cameraOffsetDirection) {
-            RayTraceResult cameraCollision = mapWorld.rayTraceBlocks(
-                    eye,
-                    cameraOffsetDirection,
-                    4,
-                    FluidCollisionMode.NEVER,
-                    true);
-            Location camera = cameraCollision == null
-                    ? eye.clone().add(cameraOffsetDirection.clone().multiply(4))
-                    : cameraCollision
-                            .getHitPosition()
-                            .toLocation(mapWorld)
-                            .subtract(cameraOffsetDirection.clone().multiply(0.1));
-            return camera;
-        }
-
-        private boolean isVisibleFromView(
-                Location origin,
-                Vector direction,
-                Entity entity,
-                double maxDistance) {
-            Vector normalizedDirection = direction.clone().normalize();
-            Vector horizontalView = new Vector(
-                    normalizedDirection.getX(),
-                    0,
-                    normalizedDirection.getZ());
-            double horizontalLengthSquared = horizontalView.lengthSquared();
-            if (horizontalLengthSquared > 0)
-                horizontalView.normalize();
-            double viewPitch = Math.toDegrees(
-                    Math.asin(normalizedDirection.getY()));
-            var bounds = entity.getBoundingBox();
-            double centerX = (bounds.getMinX() + bounds.getMaxX()) / 2;
-            double centerY = (bounds.getMinY() + bounds.getMaxY()) / 2;
-            double centerZ = (bounds.getMinZ() + bounds.getMaxZ()) / 2;
-            Vector[] samplePoints = {
-                    new Vector(centerX, centerY, centerZ),
-                    new Vector(bounds.getMinX(), centerY, centerZ),
-                    new Vector(bounds.getMaxX(), centerY, centerZ),
-                    new Vector(centerX, bounds.getMinY(), centerZ),
-                    new Vector(centerX, bounds.getMaxY(), centerZ),
-                    new Vector(centerX, centerY, bounds.getMinZ()),
-                    new Vector(centerX, centerY, bounds.getMaxZ()),
-            };
-            for (Vector point : samplePoints) {
-                Vector toPoint = point.clone().subtract(origin.toVector());
-                double distance = toPoint.length();
-                if (distance > maxDistance)
-                    continue;
-                if (distance <= 0.01)
-                    return true;
-                Vector targetDirection = toPoint.multiply(1 / distance);
-                Vector horizontalTarget = new Vector(
-                        targetDirection.getX(),
-                        0,
-                        targetDirection.getZ());
-                if (horizontalLengthSquared > 0 &&
-                        horizontalTarget.lengthSquared() > 0 &&
-                        horizontalView.dot(horizontalTarget.normalize()) < Math.cos(Math.toRadians(65)))
-                    continue;
-                double targetPitch = Math.toDegrees(
-                        Math.asin(targetDirection.getY()));
-                if (Math.abs(targetPitch - viewPitch) > 50)
-                    continue;
-                if (isPointUnobstructed(
-                        origin,
-                        targetDirection,
-                        distance))
-                    return true;
-            }
-            return false;
-        }
-
-        private boolean isPointUnobstructed(
-                Location origin,
-                Vector direction,
-                double distance) {
-            Location current = origin.clone();
-            double remaining = distance - 0.05;
-            for (int skipped = 0; remaining > 0 && skipped < 16; skipped++) {
-                RayTraceResult obstruction = mapWorld.rayTraceBlocks(
-                        current,
-                        direction,
-                        remaining,
-                        FluidCollisionMode.NEVER,
-                        true);
-                if (obstruction == null)
-                    return true;
-                if (obstruction.getHitBlock() == null ||
-                        obstruction.getHitBlock().getType().isOccluding())
-                    return false;
-                double travelled = current
-                        .toVector()
-                        .distance(obstruction.getHitPosition());
-                double advance = Math.max(travelled + 0.05, 0.05);
-                current.add(direction.clone().multiply(advance));
-                remaining -= advance;
-            }
-            return remaining <= 0;
-        }
-
         private void broadcast(Component message) {
             for (Player player : getPlayers())
                 player.sendMessage(message);
@@ -4392,6 +4214,12 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private record TrailPoint(UUID ownerId, Location location, int expiresAtTick) {
+        }
+
+        private record SidebarState(Scoreboard board, List<String> lines) {
+        }
+
+        private record TablistState(Component header, Component footer) {
         }
 
         private enum MenuKind {

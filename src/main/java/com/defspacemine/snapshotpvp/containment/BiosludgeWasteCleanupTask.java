@@ -1,8 +1,9 @@
 package com.defspacemine.snapshotpvp.containment;
 
 import com.sk89q.worldedit.math.BlockVector3;
-import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -36,6 +37,8 @@ public final class BiosludgeWasteCleanupTask implements ContainmentTask {
     private static final int PARTICLE_INTERVAL_TICKS = 5;
     private static final int ELEVATOR_TIMER_REDUCTION_PERCENT = 10;
 
+    /** Waste blocks still in place; scanned once per assignment instead of every tick. */
+    private final Set<BlockVector3> wastePositions = new LinkedHashSet<>();
     private World mapWorld;
     private UUID assignedPlayerId;
     private ContainmentTaskContext context;
@@ -77,6 +80,7 @@ public final class BiosludgeWasteCleanupTask implements ContainmentTask {
         mapWorld = context.mapWorld();
         assignedPlayerId = player.getUniqueId();
         ticksUntilParticles = 0;
+        scanWasteBlocks();
         player.sendMessage(
             "Task: Biosludge Waste Cleanup - click the cinnabar waste to remove it."
         );
@@ -84,19 +88,29 @@ public final class BiosludgeWasteCleanupTask implements ContainmentTask {
 
     @Override
     public void onTick(Player player, ContainmentTaskContext context) {
-        List<Block> wasteBlocks = findWasteBlocks();
-        if (wasteBlocks.isEmpty()) {
-            context.complete();
-            return;
-        }
-
         if (ticksUntilParticles > 0) {
             ticksUntilParticles--;
             return;
         }
         ticksUntilParticles = PARTICLE_INTERVAL_TICKS - 1;
-        for (Block block : wasteBlocks) {
-            Location indicatorLocation = block.getLocation().add(0.5, 0.5, 0.5);
+
+        // Re-check only the blocks that still held waste.
+        wastePositions.removeIf(position ->
+            !isCinnabarWaste(
+                mapWorld.getType(position.x(), position.y(), position.z())
+            )
+        );
+        if (wastePositions.isEmpty()) {
+            context.complete();
+            return;
+        }
+        for (BlockVector3 position : wastePositions) {
+            Location indicatorLocation = new Location(
+                mapWorld,
+                position.x() + 0.5,
+                position.y() + 0.5,
+                position.z() + 0.5
+            );
             player.spawnParticle(
                 Particle.HAPPY_VILLAGER,
                 indicatorLocation,
@@ -126,7 +140,14 @@ public final class BiosludgeWasteCleanupTask implements ContainmentTask {
 
         event.setCancelled(true);
         clickedBlock.setType(Material.AIR, false);
-        if (findWasteBlocks().isEmpty()) context.complete();
+        wastePositions.remove(
+            BlockVector3.at(
+                clickedBlock.getX(),
+                clickedBlock.getY(),
+                clickedBlock.getZ()
+            )
+        );
+        if (wastePositions.isEmpty()) context.complete();
     }
 
     @Override
@@ -174,6 +195,7 @@ public final class BiosludgeWasteCleanupTask implements ContainmentTask {
         assignedPlayerId = null;
         context = null;
         ticksUntilParticles = 0;
+        wastePositions.clear();
     }
 
     @Override
@@ -186,21 +208,19 @@ public final class BiosludgeWasteCleanupTask implements ContainmentTask {
         );
     }
 
-    private List<Block> findWasteBlocks() {
-        List<Block> wasteBlocks = new ArrayList<>();
-        if (mapWorld == null) return wasteBlocks;
+    private void scanWasteBlocks() {
+        wastePositions.clear();
+        if (mapWorld == null) return;
 
         for (int x = REGION_MIN.x(); x <= REGION_MAX.x(); x++) {
             for (int y = REGION_MIN.y(); y <= REGION_MAX.y(); y++) {
                 for (int z = REGION_MIN.z(); z <= REGION_MAX.z(); z++) {
-                    Block block = mapWorld.getBlockAt(x, y, z);
-                    if (isCinnabarWaste(block.getType())) {
-                        wasteBlocks.add(block);
+                    if (isCinnabarWaste(mapWorld.getType(x, y, z))) {
+                        wastePositions.add(BlockVector3.at(x, y, z));
                     }
                 }
             }
         }
-        return wasteBlocks;
     }
 
     private boolean isInsideWasteRegion(Block block) {

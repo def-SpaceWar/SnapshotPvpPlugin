@@ -1,6 +1,9 @@
 package com.defspacemine.snapshotpvp.map;
 
+import org.bukkit.Chunk;
 import org.bukkit.World;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
 
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.WorldEdit;
@@ -15,7 +18,25 @@ import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.world.block.BlockTypes;
 
 public class GameMapUtil {
+    /**
+     * Synchronous clone for the main thread: removes the entities already in the
+     * destination region first so repeated clones cannot stack entities, then
+     * copies blocks, biomes and entities.
+     */
     public static void cloneMap(
+            World sourceWorld, BlockVector3 min, BlockVector3 max,
+            World destWorld, BlockVector3 targetLoc) {
+        loadRegionChunks(sourceWorld, min, max);
+        removeEntities(destWorld, targetLoc, targetLoc.add(max.subtract(min)));
+        copyRegion(sourceWorld, min, max, destWorld, targetLoc);
+    }
+
+    /**
+     * Copies blocks, biomes and entities with FAWE only (no Bukkit world or entity
+     * access), so it may run on an async thread. The caller is responsible for
+     * clearing entities in the destination beforehand.
+     */
+    public static void copyRegion(
             World sourceWorld, BlockVector3 min, BlockVector3 max,
             World destWorld, BlockVector3 targetLoc) {
         CuboidRegion region = new CuboidRegion(
@@ -66,6 +87,60 @@ public class GameMapUtil {
                         exception);
             }
         }
+    }
+
+    /** Removes non-player entities in the region. Main thread only; loads the chunks. */
+    public static void removeEntities(
+            World world,
+            BlockVector3 min,
+            BlockVector3 max) {
+        int minChunkX = Math.floorDiv(min.x(), 16);
+        int maxChunkX = Math.floorDiv(max.x(), 16);
+        int minChunkZ = Math.floorDiv(min.z(), 16);
+        int maxChunkZ = Math.floorDiv(max.z(), 16);
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                // Chunk#getEntities waits for the chunk's entities to be loaded,
+                // unlike World#getEntities right after a chunk load.
+                Chunk chunk = world.getChunkAt(chunkX, chunkZ);
+                for (Entity entity : chunk.getEntities()) {
+                    if (!(entity instanceof Player) && contains(min, max, entity)) {
+                        entity.remove();
+                    }
+                }
+            }
+        }
+    }
+
+    private static void loadRegionChunks(
+            World world,
+            BlockVector3 min,
+            BlockVector3 max) {
+        int minChunkX = Math.floorDiv(min.x(), 16);
+        int maxChunkX = Math.floorDiv(max.x(), 16);
+        int minChunkZ = Math.floorDiv(min.z(), 16);
+        int maxChunkZ = Math.floorDiv(max.z(), 16);
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                world.getChunkAt(chunkX, chunkZ);
+            }
+        }
+    }
+
+    private static boolean contains(
+            BlockVector3 min,
+            BlockVector3 max,
+            Entity entity) {
+        var location = entity.getLocation();
+        int x = location.getBlockX();
+        int y = location.getBlockY();
+        int z = location.getBlockZ();
+        return x >= min.x() &&
+                x <= max.x() &&
+                y >= min.y() &&
+                y <= max.y() &&
+                z >= min.z() &&
+                z <= max.z();
     }
 
     public static void removeMap(BlockVector3 min, BlockVector3 max, World destWorld, BlockVector3 targetLoc) {

@@ -29,6 +29,10 @@ public record ContainmentMapBounds(BlockVector3 min, BlockVector3 max) {
         );
     }
 
+    public boolean contains(int x, int y, int z) {
+        return containsXZ(x, z) && y >= min.y() && y <= max.y();
+    }
+
     public boolean containsXZ(int x, int z) {
         return (
             x >= min.x() &&
