@@ -13,7 +13,10 @@ public interface ContainmentMap {
     /** Returns the loaded template world, loading it if needed. Main thread only. */
     World getSourceWorld();
 
-    /** Copies the map's blocks and entities. Uses only FAWE, so it is safe off the main thread. */
+    /**
+     * Copies the map's blocks and biomes, not its entities. Uses only FAWE, so it
+     * is safe off the main thread.
+     */
     void copyBlocksTo(World sourceWorld, World targetWorld);
 
     /** Applies world settings (spawn) after a copy. Main thread only. */
