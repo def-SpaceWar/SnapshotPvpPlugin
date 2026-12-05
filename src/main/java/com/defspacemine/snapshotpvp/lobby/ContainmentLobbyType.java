@@ -1224,13 +1224,22 @@ public final class ContainmentLobbyType extends LobbyType {
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         public void onHangingBreak(HangingBreakEvent event) {
-            if (started && event.getEntity().getWorld().equals(mapWorld)) {
+            if (!event.getEntity().getWorld().equals(mapWorld))
+                return;
+            if (started) {
                 if (event instanceof HangingBreakByEntityEvent byEntity &&
                         byEntity.getRemover() instanceof Player player &&
                         isGhost(player.getUniqueId()))
                     return;
                 event.setCancelled(true);
+                return;
             }
+            // The map is pasted during the start countdown, before the match
+            // starts. Decorations on unsupported spots (glass panes, bars, each
+            // other) must not pop off by physics while it waits.
+            if (event.getCause() == HangingBreakEvent.RemoveCause.PHYSICS ||
+                    event.getCause() == HangingBreakEvent.RemoveCause.OBSTRUCTION)
+                event.setCancelled(true);
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -2813,7 +2822,6 @@ public final class ContainmentLobbyType extends LobbyType {
                 minimap = new ContainmentMinimap(
                         mapWorld,
                         map.bounds(),
-                        map.id(),
                         this::taskCoordinatesFor);
             }
             mapStage.markInUse();
@@ -4064,9 +4072,12 @@ public final class ContainmentLobbyType extends LobbyType {
             nameTeams.clear();
             previousTeams.clear();
             lineOfSight.clear();
-            // Everyone is out of the map: remove what the game left behind (task
-            // mobs, chamber animals...). The blocks stay; the next start pastes a
-            // fresh copy over them, so there is no need to clear or unload the world.
+            // A fresh minimap every game, drawn from that game's pasted map.
+            if (minimap != null) {
+                minimap.destroy();
+                minimap = null;
+            }
+            // Everyone is out of the map: clear what the game left behind.
             if (mapInUse)
                 mapStage.release();
         }
