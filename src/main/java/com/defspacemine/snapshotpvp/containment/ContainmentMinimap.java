@@ -4,13 +4,12 @@ import com.sk89q.worldedit.math.BlockVector3;
 import java.awt.Color;
 import java.util.Arrays;
 import java.util.BitSet;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.WeakHashMap;
 import java.util.function.Function;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -34,21 +33,15 @@ public final class ContainmentMinimap {
     private static final Color ROOM_COLOR = new Color(218, 183, 108);
     private static final Color HALLWAY_COLOR = new Color(103, 157, 170);
     private static final Color OPEN_COLOR = new Color(45, 61, 70);
-    /**
-     * Layouts per map id. Building one scans every block of the map (~340k
-     * lookups), and every game pastes the same template, so it is built once
-     * per server run. Restart the server after editing the template map.
-     */
-    private static final Map<String, Color[]> LAYOUT_CACHE = new ConcurrentHashMap<>();
 
     private final MapView mapView;
     private final ContainmentMapBounds bounds;
     private final MapRenderer renderer;
 
+    /** One minimap per game; its layout is read from that game's pasted map. */
     public ContainmentMinimap(
         World mapWorld,
         ContainmentMapBounds bounds,
-        String layoutKey,
         Function<UUID, Optional<BlockVector3>> taskCoordinates
     ) {
         this.bounds = Objects.requireNonNull(bounds);
@@ -64,7 +57,6 @@ public final class ContainmentMinimap {
         }
         this.renderer = new PersonalMarkerRenderer(
             bounds,
-            Objects.requireNonNull(layoutKey),
             Objects.requireNonNull(taskCoordinates)
         );
         mapView.addRenderer(renderer);
@@ -119,19 +111,21 @@ public final class ContainmentMinimap {
 
     private static final class PersonalMarkerRenderer extends MapRenderer {
         private final ContainmentMapBounds bounds;
-        private final String layoutKey;
         private final Function<UUID, Optional<BlockVector3>> taskCoordinates;
-        private final Map<UUID, Color[]> renderedLayouts = new HashMap<>();
+        /**
+         * Canvases that already hold the layout. Keyed by canvas rather than
+         * player: a player who relogs gets a new, empty canvas, which must be
+         * drawn again instead of staying blank.
+         */
+        private final Map<MapCanvas, Color[]> renderedLayouts = new WeakHashMap<>();
         private Color[] layout;
 
         private PersonalMarkerRenderer(
             ContainmentMapBounds bounds,
-            String layoutKey,
             Function<UUID, Optional<BlockVector3>> taskCoordinates
         ) {
             super(true);
             this.bounds = bounds;
-            this.layoutKey = layoutKey;
             this.taskCoordinates = taskCoordinates;
         }
 
@@ -141,9 +135,8 @@ public final class ContainmentMinimap {
                 return;
             }
 
-            UUID playerId = player.getUniqueId();
             Color[] layout = layoutFor(map);
-            if (renderedLayouts.get(playerId) != layout) {
+            if (renderedLayouts.get(canvas) != layout) {
                 for (int y = 0; y < MAP_PIXELS; y++) {
                     for (int x = 0; x < MAP_PIXELS; x++) {
                         canvas.setPixelColor(
@@ -153,7 +146,7 @@ public final class ContainmentMinimap {
                         );
                     }
                 }
-                renderedLayouts.put(playerId, layout);
+                renderedLayouts.put(canvas, layout);
             }
 
             MapCursorCollection cursors = canvas.getCursors();
@@ -186,10 +179,7 @@ public final class ContainmentMinimap {
 
         private Color[] layoutFor(MapView map) {
             if (layout == null) {
-                layout = LAYOUT_CACHE.computeIfAbsent(
-                    layoutKey,
-                    ignored -> createLayout(map)
-                );
+                layout = createLayout(map);
             }
             return layout;
         }
