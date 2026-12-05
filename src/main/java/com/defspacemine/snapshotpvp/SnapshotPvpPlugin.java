@@ -17,7 +17,10 @@ import com.mojang.brigadier.context.CommandContext;
 import io.papermc.lib.PaperLib;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import io.papermc.paper.command.brigadier.argument.resolvers.selector.EntitySelectorArgumentResolver;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
@@ -323,6 +326,40 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
                                 );
                             return Command.SINGLE_SUCCESS;
                         })
+                        .build()
+                );
+
+                commands.registrar().register(
+                    Commands.literal("edelete")
+                        .requires(source -> source.getSender().isOp())
+                        .then(
+                            Commands.argument(
+                                "targets",
+                                ArgumentTypes.entities()
+                            ).executes(ctx -> {
+                                EntitySelectorArgumentResolver resolver = ctx.getArgument(
+                                    "targets",
+                                    EntitySelectorArgumentResolver.class
+                                );
+                                List<Entity> targets = resolver.resolve(
+                                    ctx.getSource()
+                                );
+                                for (Entity entity : targets) {
+                                    entity.remove();
+                                }
+                                ctx.getSource()
+                                    .getSender()
+                                    .sendMessage(
+                                        Component.text(
+                                            "Removed " +
+                                                targets.size() +
+                                                " entities.",
+                                            NamedTextColor.GREEN
+                                        )
+                                    );
+                                return Command.SINGLE_SUCCESS;
+                            })
+                        )
                         .build()
                 );
 
