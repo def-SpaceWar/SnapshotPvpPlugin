@@ -3,9 +3,11 @@ package com.defspacemine.snapshotpvp.containment;
 import com.defspacemine.snapshotpvp.map.GameMapUtil;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.IntBinaryOperator;
@@ -17,6 +19,8 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntitySnapshot;
+import org.bukkit.entity.Hanging;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -25,8 +29,10 @@ import org.bukkit.scheduler.BukkitRunnable;
  * Owns the scratch world one Containment lobby pastes its map into.
  *
  * <p>Lifecycle: {@code DIRTY -> PREPARING -> READY -> IN_USE -> DIRTY}. The
- * block/entity paste runs on an async thread (FAWE); everything that touches
- * Bukkit state runs on the main thread.
+ * block paste runs on an async thread (FAWE). Entities are copied from the
+ * template with Paper entity snapshots on the main thread once the blocks
+ * exist, because FAWE's entity copy lost painting art and duplicated entities.
+ * Everything that touches Bukkit state runs on the main thread.
  *
  * <p>Before every paste, every chunk of the map region is loaded <em>with its
  * entities</em> and every non-player entity in it is removed. The old code only
@@ -139,6 +145,9 @@ public final class ContainmentMapStage {
         lastFailure = null;
         long startedAt = System.nanoTime();
         boolean[] sourceTicketed = { false };
+        List<TemplateEntity> templateEntities = new ArrayList<>();
+        int[] skippedDuplicates = { 0 };
+        int[] copiedEntities = { 0 };
         CompletableFuture<Void> previous = PENDING_PASTES.getOrDefault(
             worldName,
             CompletableFuture.completedFuture(null)
@@ -156,7 +165,10 @@ public final class ContainmentMapStage {
                 );
             }))
             .thenCompose(loads -> loads)
-            .thenCompose(ignored -> onMainThread(() -> awaitEntitiesLoaded(target)))
+            .thenCompose(ignored -> onMainThread(() -> CompletableFuture.allOf(
+                awaitEntitiesLoaded(target),
+                awaitEntitiesLoaded(source)
+            )))
             .thenCompose(waiting -> waiting)
             .thenCompose(ignored -> onMainThread(() -> {
                 int removed = removeRegionEntities(target, false);
@@ -166,10 +178,17 @@ public final class ContainmentMapStage {
                             worldName + " before pasting " + map.id()
                     );
                 }
+                skippedDuplicates[0] = snapshotTemplateEntities(source, templateEntities);
+                // Only keep the template loaded long enough to snapshot it: while
+                // ticketed its entities tick, and decorations could pop off.
+                releaseTickets(source);
+                sourceTicketed[0] = false;
                 return null;
             }))
             .thenCompose(ignored -> runAsync(() -> map.copyBlocksTo(source, target)))
             .thenCompose(ignored -> onMainThread(() -> {
+                // Spawn after the blocks exist, so decorations have their supports.
+                copiedEntities[0] = spawnTemplateEntities(target, templateEntities);
                 map.setMapWorldSpawn(source, target);
                 return null;
             }));
@@ -181,7 +200,12 @@ public final class ContainmentMapStage {
             preparation = null;
             if (error == null) {
                 state = State.READY;
-                logPreparedMap(source, target, startedAt);
+                logPreparedMap(
+                    startedAt,
+                    templateEntities.size(),
+                    copiedEntities[0],
+                    skippedDuplicates[0]
+                );
             }
             if (sourceTicketed[0]) releaseTickets(source);
             if (error != null) {
@@ -364,46 +388,136 @@ public final class ContainmentMapStage {
         return removed[0];
     }
 
-    private int countRegionEntities(World target) {
+    /**
+     * Snapshots every template entity in the map region (main thread, entities
+     * loaded). Stacked copies of a decoration (same type, block and facing) are
+     * skipped: copies that overlap make each other pop off, which is how stacked
+     * paintings and item frames disappear. Returns how many were skipped.
+     */
+    private int snapshotTemplateEntities(World source, List<TemplateEntity> out) {
         ContainmentMapBounds bounds = map.bounds();
-        int[] count = { 0 };
+        Set<String> decorations = new HashSet<>();
+        int[] skipped = { 0 };
         forEachRegionChunk((chunkX, chunkZ) -> {
-            if (!target.isChunkLoaded(chunkX, chunkZ)) return 0;
-            for (Entity entity : target.getChunkAt(chunkX, chunkZ).getEntities()) {
+            for (Entity entity : source.getChunkAt(chunkX, chunkZ).getEntities()) {
+                // Passengers are part of their vehicle's snapshot.
+                if (entity instanceof Player || entity.isInsideVehicle()) continue;
                 Location location = entity.getLocation();
                 if (
-                    !(entity instanceof Player) &&
-                    bounds.contains(
+                    !bounds.contains(
                         location.getBlockX(),
                         location.getBlockY(),
                         location.getBlockZ()
                     )
                 ) {
-                    count[0]++;
+                    continue;
                 }
+                boolean hanging = entity instanceof Hanging;
+                if (
+                    hanging &&
+                    !decorations.add(
+                        entity.getType() + "@" + location.getBlockX() + "," +
+                            location.getBlockY() + "," + location.getBlockZ() + "," +
+                            ((Hanging) entity).getFacing()
+                    )
+                ) {
+                    skipped[0]++;
+                    continue;
+                }
+                EntitySnapshot snapshot = entity.createSnapshot();
+                if (snapshot == null) {
+                    plugin.getLogger().warning(
+                        "Could not snapshot Containment template entity " +
+                            entity.getType() + " at " + location.getBlockX() + ", " +
+                            location.getBlockY() + ", " + location.getBlockZ()
+                    );
+                    continue;
+                }
+                out.add(new TemplateEntity(
+                    snapshot,
+                    hanging,
+                    location.getX(),
+                    location.getY(),
+                    location.getZ(),
+                    location.getYaw(),
+                    location.getPitch()
+                ));
             }
             return 0;
         });
-        return count[0];
+        return skipped[0];
     }
 
-    private void logPreparedMap(World source, World target, long startedAt) {
+    /** Spawns the snapshotted template entities into the map. Main thread only. */
+    private int spawnTemplateEntities(World target, List<TemplateEntity> entities) {
+        int spawned = 0;
+        for (TemplateEntity template : entities) {
+            try {
+                Entity created;
+                if (template.hanging()) {
+                    // Paintings and frames place themselves from their saved block
+                    // and facing. Moving one to its centre would shift even-sized
+                    // paintings by a block, so spawn it exactly as saved.
+                    created = target.addEntity(template.snapshot().createEntity(target));
+                } else {
+                    created = template.snapshot().createEntity(new Location(
+                        target,
+                        template.x(),
+                        template.y(),
+                        template.z(),
+                        template.yaw(),
+                        template.pitch()
+                    ));
+                }
+                if (created.isValid()) spawned++;
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(
+                    Level.WARNING,
+                    "Could not copy Containment map entity " +
+                        template.snapshot().getEntityType(),
+                    exception
+                );
+            }
+        }
+        return spawned;
+    }
+
+    private void logPreparedMap(
+        long startedAt,
+        int templateEntities,
+        int copiedEntities,
+        int skippedDuplicates
+    ) {
         long elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000L;
-        int sourceEntities = countRegionEntities(source);
-        int targetEntities = countRegionEntities(target);
         plugin.getLogger().info(
             "Prepared Containment map " + map.id() + " in " + worldName + " (" +
-                elapsedMillis + " ms, " + targetEntities + " entities; source has " +
-                sourceEntities + ")"
+                elapsedMillis + " ms, copied " + copiedEntities + " of " +
+                templateEntities + " template entities)"
         );
-        if (targetEntities > sourceEntities) {
+        if (copiedEntities < templateEntities) {
             plugin.getLogger().warning(
-                "The Containment map in " + worldName + " has more entities than its source (" +
-                    targetEntities + " vs " + sourceEntities +
-                    "); entities may be duplicating."
+                (templateEntities - copiedEntities) + " Containment template entities " +
+                    "could not be copied into " + worldName + "."
+            );
+        }
+        if (skippedDuplicates > 0) {
+            plugin.getLogger().warning(
+                "The Containment template has " + skippedDuplicates +
+                    " stacked duplicate decorations (same type, block and facing); " +
+                    "they were skipped. Remove them from the template world."
             );
         }
     }
+
+    private record TemplateEntity(
+        EntitySnapshot snapshot,
+        boolean hanging,
+        double x,
+        double y,
+        double z,
+        float yaw,
+        float pitch
+    ) {}
 
     // ------------------------------------------------------------ tickets
 
