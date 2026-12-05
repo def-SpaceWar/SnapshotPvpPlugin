@@ -298,8 +298,6 @@ public class ManaKitLobbyType extends LobbyType {
                 selectedMode == null ? "Voting" : modeName(selectedMode);
             Component header = Component.text()
                 .append(Component.text("MANA KIT", NamedTextColor.GOLD))
-                .append(Component.newline())
-                .append(Component.text("Lobby", NamedTextColor.AQUA))
                 .build();
             Component footer = Component.text()
                 .append(Component.text("Map: ", NamedTextColor.GRAY))
@@ -323,6 +321,8 @@ public class ManaKitLobbyType extends LobbyType {
                         NamedTextColor.GREEN
                     )
                 )
+                .append(Component.newline())
+                .append(Component.text(world.getName(), NamedTextColor.AQUA))
                 .build();
 
             player.sendPlayerListHeaderAndFooter(header, footer);
