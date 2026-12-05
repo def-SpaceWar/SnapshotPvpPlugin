@@ -206,6 +206,12 @@ public final class ContainmentLobbyType extends LobbyType {
                 lobby.lineOfSight.isHidden(viewer, entity);
     }
 
+    public static void refreshLineOfSight(World world) {
+        ContainmentLobbyInstance lobby = WORLD_LOBBIES.get(world.getName());
+        if (lobby != null && world.equals(lobby.mapWorld))
+            lobby.lineOfSight.invalidate();
+    }
+
     public static void restoreGhostStateOnJoin(Player player) {
         UUID playerId = player.getUniqueId();
         ContainmentLobbyInstance lobby = WORLD_LOBBIES.get(
@@ -972,6 +978,8 @@ public final class ContainmentLobbyType extends LobbyType {
             gameTick++;
             if (gameTick % 5 == 0)
                 updateFactionGlows();
+            if (gameTick % 20 == 0)
+                updateInfectedAbilityActionBars();
             tickDisguiseDurations();
             tickSuspiciousStewEffects();
             tickAbilityBossBars();
@@ -3726,6 +3734,39 @@ public final class ContainmentLobbyType extends LobbyType {
                     Component.text(
                             "Ability ready in " + (remaining + 19) / 20 + " seconds.",
                             NamedTextColor.YELLOW));
+        }
+
+        private void updateInfectedAbilityActionBars() {
+            if (!rolesAssigned)
+                return;
+            for (Player player : alivePlayers()) {
+                ContainmentRole role = roles.get(player.getUniqueId());
+                if (role == null ||
+                        role.alignment() != ContainmentAlignment.INFECTED)
+                    continue;
+
+                String abilityName = switch (role) {
+                    case DOPPELGANGER -> "Copy Appearance";
+                    case SUSPICIOUS_STEW -> "Suspicious Stew";
+                    default -> null;
+                };
+                if (abilityName == null)
+                    continue;
+
+                int remainingTicks = Math.max(
+                        0,
+                        abilityReadyAt.getOrDefault(
+                                player.getUniqueId(),
+                                gameTick) - gameTick);
+                Component status = remainingTicks == 0
+                        ? Component.text("Ready", NamedTextColor.GREEN)
+                        : Component.text(
+                                "Ready in " + (remainingTicks + 19) / 20 + "s",
+                                NamedTextColor.RED);
+                player.sendActionBar(
+                        Component.text(abilityName + ": ", NamedTextColor.GOLD)
+                                .append(status));
+            }
         }
 
         private void tickSuspiciousTrails() {

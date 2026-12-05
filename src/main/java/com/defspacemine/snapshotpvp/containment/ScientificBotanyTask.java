@@ -16,8 +16,9 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 
-/** Lab task to click twenty flower pots in a randomized sequence. */
+/** Lab task to click eight flower pots in a randomized sequence. */
 public final class ScientificBotanyTask implements ContainmentTask {
+    private static final int POTS_PER_TASK = 8;
     private static final BlockVector3 TASK_COORDINATES = BlockVector3.at(
         25,
         62,
@@ -47,7 +48,7 @@ public final class ScientificBotanyTask implements ContainmentTask {
     );
     private static final int ELEVATOR_TIMER_REDUCTION_PERCENT = 15;
 
-    private final List<BlockVector3> clickOrder = new ArrayList<>(POTS);
+    private final List<BlockVector3> clickOrder = new ArrayList<>();
     private World mapWorld;
     private Player assignedPlayer;
     private ContainmentTaskContext context;
@@ -71,7 +72,7 @@ public final class ScientificBotanyTask implements ContainmentTask {
     @Override
     public List<String> description() {
         return List.of(
-            "Click all 20 flower pots in the indicated order.",
+            "Click 8 flower pots in the indicated order.",
             "Follow the particles to find the next pot."
         );
     }
@@ -89,9 +90,12 @@ public final class ScientificBotanyTask implements ContainmentTask {
         mapWorld = context.mapWorld();
         assignedPlayer = player;
         nextPotIndex = 0;
+        clickOrder.clear();
+        clickOrder.addAll(POTS);
         Collections.shuffle(clickOrder);
+        clickOrder.subList(POTS_PER_TASK, clickOrder.size()).clear();
         player.sendMessage(
-            "Task: Scientific Botany - click all 20 flower pots in the particle-indicated order."
+            "Task: Scientific Botany - click 8 flower pots in the particle-indicated order."
         );
     }
 

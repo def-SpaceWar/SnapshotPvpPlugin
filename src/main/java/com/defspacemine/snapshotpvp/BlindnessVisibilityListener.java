@@ -12,12 +12,14 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityPotionEffectEvent;
+import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -30,6 +32,7 @@ public final class BlindnessVisibilityListener implements Listener {
 
     private final JavaPlugin plugin;
     private final Map<UUID, Set<UUID>> hiddenEntities = new HashMap<>();
+    private final Set<UUID> pendingLineOfSightRefreshes = new HashSet<>();
 
     public BlindnessVisibilityListener(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -71,6 +74,28 @@ public final class BlindnessVisibilityListener implements Listener {
                 .computeIfAbsent(viewer.getUniqueId(), unused -> new HashSet<>())
                 .add(entity.getUniqueId());
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEntitySpawn(EntitySpawnEvent event) {
+        World world = event.getEntity().getWorld();
+        if (
+            world.getPlayers().stream().noneMatch(
+                ContainmentLobbyType::usesLineOfSightVisibility
+            )
+        ) return;
+
+        UUID worldId = world.getUID();
+        if (!pendingLineOfSightRefreshes.add(worldId)) return;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            pendingLineOfSightRefreshes.remove(worldId);
+            ContainmentLobbyType.refreshLineOfSight(world);
+            for (Player viewer : world.getPlayers()) {
+                if (ContainmentLobbyType.usesLineOfSightVisibility(viewer)) {
+                    updateVisibility(viewer);
+                }
+            }
+        });
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

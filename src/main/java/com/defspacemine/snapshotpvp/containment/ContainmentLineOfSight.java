@@ -103,6 +103,11 @@ public final class ContainmentLineOfSight {
     }
 
     public void clear() {
+        invalidate();
+    }
+
+    /** Invalidates entity and viewer snapshots after the map's entities change. */
+    public void invalidate() {
         snapshots.clear();
         relevantEntities = List.of();
         cacheWorld = null;

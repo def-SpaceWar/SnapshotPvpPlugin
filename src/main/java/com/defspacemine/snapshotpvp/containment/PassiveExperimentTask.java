@@ -31,9 +31,9 @@ public final class PassiveExperimentTask implements ContainmentTask {
         BlockVector3.at(69, 63, -28)
     );
     private static final List<BlockVector3> CHAMBERS = List.of(
-        BlockVector3.at(78, 63, -37),
-        BlockVector3.at(78, 63, -33),
-        BlockVector3.at(78, 63, -29)
+        BlockVector3.at(78, 64, -37),
+        BlockVector3.at(78, 64, -33),
+        BlockVector3.at(78, 64, -29)
     );
     private static final List<EntityType> ANIMAL_TYPES = List.of(
         EntityType.COW,
