@@ -4,9 +4,11 @@ import com.sk89q.worldedit.math.BlockVector3;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -101,6 +103,7 @@ public final class ContainmentTaskManager {
         Objects.requireNonNull(bounds);
         Objects.requireNonNull(taskPools);
 
+        Set<String> taskIds = new HashSet<>();
         for (var poolDefinition : taskPools.entrySet()) {
             ContainmentTaskPool pool = Objects.requireNonNull(
                 poolDefinition.getKey()
@@ -114,6 +117,19 @@ public final class ContainmentTaskManager {
                 if (!managedTasks.add(task)) {
                     throw new IllegalArgumentException(
                         "A containment task instance cannot appear in multiple pools"
+                    );
+                }
+                String taskId = Objects.requireNonNull(
+                    task.id(),
+                    "Containment task ID cannot be null"
+                ).trim();
+                if (
+                    taskId.isEmpty() ||
+                    !taskIds.add(taskId.toLowerCase(Locale.ROOT))
+                ) {
+                    throw new IllegalArgumentException(
+                        "Containment task IDs must be non-empty and unique: " +
+                            taskId
                     );
                 }
                 BlockVector3 coordinates = Objects.requireNonNull(
@@ -190,6 +206,15 @@ public final class ContainmentTaskManager {
         );
     }
 
+    public List<String> availableTaskIds() {
+        return availableTasks
+            .values()
+            .stream()
+            .flatMap(Collection::stream)
+            .map(entry -> entry.task.id())
+            .toList();
+    }
+
     public boolean canInteract(Player player, Block block) {
         ActiveAssignment assignment = assignments.get(player.getUniqueId());
         return assignment != null &&
@@ -206,7 +231,7 @@ public final class ContainmentTaskManager {
 
     public ForceAssignmentResult forceAssign(
         Player player,
-        String taskName
+        String taskId
     ) {
         if (destroyed || !started) return ForceAssignmentResult.NOT_RUNNING;
         if (!player.getWorld().equals(mapWorld)) {
@@ -220,8 +245,8 @@ public final class ContainmentTaskManager {
             .values()
             .stream()
             .flatMap(Collection::stream)
-            .filter(task ->
-                task.task.name().equalsIgnoreCase(taskName.trim())
+            .filter(candidate ->
+                candidate.task.id().equalsIgnoreCase(taskId.trim())
             )
             .findFirst()
             .orElse(null);

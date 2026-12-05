@@ -394,29 +394,41 @@ public final class SnapshotPvpPlugin extends JavaPlugin implements Listener {
                                     Commands.argument(
                                         "task",
                                         StringArgumentType.greedyString()
-                                    ).executes(ctx -> {
-                                        CommandSender sender = ctx
-                                            .getSource()
-                                            .getSender();
-                                        if (!(sender instanceof Player player)) {
-                                            sender.sendMessage(
-                                                Component.text(
-                                                    "Only players can use this command.",
-                                                    NamedTextColor.RED
+                                    )
+                                        .suggests((ctx, builder) -> {
+                                            CommandSender sender = ctx
+                                                .getSource()
+                                                .getSender();
+                                            if (sender instanceof Player player) {
+                                                ContainmentLobbyType
+                                                    .availableTaskIds(player)
+                                                    .forEach(builder::suggest);
+                                            }
+                                            return builder.buildFuture();
+                                        })
+                                        .executes(ctx -> {
+                                            CommandSender sender = ctx
+                                                .getSource()
+                                                .getSender();
+                                            if (!(sender instanceof Player player)) {
+                                                sender.sendMessage(
+                                                    Component.text(
+                                                        "Only players can use this command.",
+                                                        NamedTextColor.RED
+                                                    )
+                                                );
+                                                return 0;
+                                            }
+                                            return ContainmentLobbyType.forceTask(
+                                                    player,
+                                                    StringArgumentType.getString(
+                                                        ctx,
+                                                        "task"
+                                                    )
                                                 )
-                                            );
-                                            return 0;
-                                        }
-                                        return ContainmentLobbyType.forceTask(
-                                                player,
-                                                StringArgumentType.getString(
-                                                    ctx,
-                                                    "task"
-                                                )
-                                            )
-                                            ? Command.SINGLE_SUCCESS
-                                            : 0;
-                                    })
+                                                ? Command.SINGLE_SUCCESS
+                                                : 0;
+                                        })
                                 )
                         )
                         .build()

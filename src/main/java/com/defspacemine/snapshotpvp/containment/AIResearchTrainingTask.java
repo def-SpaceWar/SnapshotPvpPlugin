@@ -14,6 +14,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemFrame;
@@ -32,6 +33,11 @@ public final class AIResearchTrainingTask implements ContainmentTask {
     private static final int AI_MOVE_DELAY_TICKS = 3 * 20;
     private static final double MAX_FRAME_ANCHOR_DISTANCE_SQUARED = 1.0;
     private static final int ELEVATOR_TIMER_REDUCTION_PERCENT = 15;
+    private static final Marker[][] FAILURE_RESET_BOARD_BOTTOM_TO_TOP = {
+        { Marker.PLAYER, Marker.AI, Marker.AI },
+        { Marker.AI, Marker.PLAYER, Marker.PLAYER },
+        { Marker.AI, Marker.PLAYER, Marker.AI },
+    };
 
     private final ItemFrame[][] frames = new ItemFrame[BOARD_SIZE][BOARD_SIZE];
     private final Marker[][] board = new Marker[BOARD_SIZE][BOARD_SIZE];
@@ -42,6 +48,11 @@ public final class AIResearchTrainingTask implements ContainmentTask {
     private ContainmentTaskContext context;
     private boolean aiTurn;
     private int ticksUntilAiMove;
+
+    @Override
+    public String id() {
+        return "ai-research-training";
+    }
 
     @Override
     public BlockVector3 coordinates() {
@@ -83,7 +94,10 @@ public final class AIResearchTrainingTask implements ContainmentTask {
 
     @Override
     public void onTick(Player player, ContainmentTaskContext context) {
-        if (!aiTurn) return;
+        if (!aiTurn) {
+            showOpenCellIndicators(player);
+            return;
+        }
         if (ticksUntilAiMove > 0) {
             ticksUntilAiMove--;
             return;
@@ -109,6 +123,30 @@ public final class AIResearchTrainingTask implements ContainmentTask {
         } else if (availableCells().isEmpty()) {
             player.sendMessage("The game is a draw. Task complete.");
             context.complete();
+        }
+    }
+
+    private void showOpenCellIndicators(Player player) {
+        for (int row = 0; row < BOARD_SIZE; row++) {
+            for (int column = 0; column < BOARD_SIZE; column++) {
+                if (board[row][column] != Marker.EMPTY) continue;
+                ItemFrame frame = frames[row][column];
+                if (frame == null || !frame.isValid()) continue;
+
+                Location particleLocation = frame.getLocation();
+                particleLocation.add(
+                    frame.getFacing().getDirection().multiply(0.4)
+                );
+                player.spawnParticle(
+                    Particle.HAPPY_VILLAGER,
+                    particleLocation,
+                    1,
+                    0.08,
+                    0.08,
+                    0.08,
+                    0
+                );
+            }
         }
     }
 
@@ -146,7 +184,7 @@ public final class AIResearchTrainingTask implements ContainmentTask {
 
     @Override
     public void onFailed(Player player) {
-        resetBoard();
+        resetBoardToFailurePattern();
         assignedPlayerId = null;
         context = null;
         aiTurn = false;
@@ -246,6 +284,45 @@ public final class AIResearchTrainingTask implements ContainmentTask {
             cellsByFrame.clear();
             releaseBoardChunks();
         }
+    }
+
+    private void resetBoardToFailurePattern() {
+        try {
+            if (!hasAllFrames()) {
+                resetBoard();
+                initializeBoard();
+            }
+            for (int row = 0; row < BOARD_SIZE; row++) {
+                for (int column = 0; column < BOARD_SIZE; column++) {
+                    setMarker(
+                        new Cell(row, column),
+                        FAILURE_RESET_BOARD_BOTTOM_TO_TOP[row][column]
+                    );
+                }
+            }
+        } finally {
+            clearBoardReferences();
+        }
+    }
+
+    private boolean hasAllFrames() {
+        for (ItemFrame[] row : frames) {
+            for (ItemFrame frame : row) {
+                if (frame == null || !frame.isValid()) return false;
+            }
+        }
+        return true;
+    }
+
+    private void clearBoardReferences() {
+        for (int row = 0; row < BOARD_SIZE; row++) {
+            for (int column = 0; column < BOARD_SIZE; column++) {
+                frames[row][column] = null;
+                board[row][column] = Marker.EMPTY;
+            }
+        }
+        cellsByFrame.clear();
+        releaseBoardChunks();
     }
 
     private void loadBoardChunks() {

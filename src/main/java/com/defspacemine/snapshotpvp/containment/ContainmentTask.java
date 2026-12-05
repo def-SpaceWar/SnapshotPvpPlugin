@@ -11,6 +11,9 @@ import org.bukkit.event.Listener;
  * One assignable, map-specific task instance and its Bukkit event listener.
  */
 public interface ContainmentTask extends Listener {
+    /** Returns this task's unique, stable ID used by the debug command. */
+    String id();
+
     /** Returns the task marker's world coordinates. */
     BlockVector3 coordinates();
 

@@ -24,7 +24,7 @@ import org.bukkit.potion.PotionEffectType;
 
 public final class LaboratoryContainmentMap implements ContainmentMap {
 
-    private static final String SOURCE_WORLD = "containment_laboratory";
+    static final String SOURCE_WORLD = "containment_laboratory";
     private static final BlockVector3 WORLD_MIN = BlockVector3.at(-6, 45, -77);
     private static final BlockVector3 WORLD_MAX = BlockVector3.at(83, 89, 6);
     private final Set<UUID> ventCrawlers = new HashSet<>();
@@ -51,7 +51,8 @@ public final class LaboratoryContainmentMap implements ContainmentMap {
             ContainmentTaskPool.forAlignment(ContainmentAlignment.SCIENTIST),
             List.of(
                 FlyingPigsTask::new,
-                AIResearchTrainingTask::new
+                AIResearchTrainingTask::new,
+                BiosludgeWasteCleanupTask::new
             )
         );
     }

@@ -399,7 +399,7 @@ public final class ContainmentLobbyType extends LobbyType {
         return lobby.forceHost(player);
     }
 
-    public static boolean forceTask(Player player, String taskName) {
+    public static boolean forceTask(Player player, String taskId) {
         ContainmentLobbyInstance lobby = getLobbyForPlayer(player);
         if (lobby == null) {
             player.sendMessage(
@@ -408,7 +408,14 @@ public final class ContainmentLobbyType extends LobbyType {
                             NamedTextColor.RED));
             return false;
         }
-        return lobby.forceTask(player, taskName);
+        return lobby.forceTask(player, taskId);
+    }
+
+    public static List<String> availableTaskIds(Player player) {
+        ContainmentLobbyInstance lobby = getLobbyForPlayer(player);
+        return lobby == null
+                ? List.of()
+                : lobby.availableTaskIds(player);
     }
 
     @Override
@@ -2447,7 +2454,7 @@ public final class ContainmentLobbyType extends LobbyType {
             return true;
         }
 
-        private boolean forceTask(Player player, String taskName) {
+        private boolean forceTask(Player player, String taskId) {
             if (
                     !started ||
                     !rolesAssigned ||
@@ -2461,10 +2468,10 @@ public final class ContainmentLobbyType extends LobbyType {
                 return false;
             }
 
-            switch (taskManager.forceAssign(player, taskName)) {
+            switch (taskManager.forceAssign(player, taskId)) {
                 case ASSIGNED -> player.sendMessage(
                         Component.text(
-                                "Assigned task: " + taskName,
+                                "Assigned task ID: " + taskId,
                                 NamedTextColor.GREEN));
                 case PLAYER_ALREADY_HAS_TASK -> {
                     player.sendMessage(
@@ -2489,6 +2496,18 @@ public final class ContainmentLobbyType extends LobbyType {
                 }
             }
             return true;
+        }
+
+        private List<String> availableTaskIds(Player player) {
+            if (
+                    taskManager == null ||
+                            !rolesAssigned ||
+                            meeting ||
+                            !isAliveParticipant(player) ||
+                            taskManager.taskInfoFor(player.getUniqueId()).isPresent()) {
+                return List.of();
+            }
+            return taskManager.availableTaskIds();
         }
 
         private void startGame(Player host) {

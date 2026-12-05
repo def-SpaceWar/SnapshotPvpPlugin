@@ -32,6 +32,11 @@ public final class FlyingPigsTask implements ContainmentTask {
     private World mapWorld;
 
     @Override
+    public String id() {
+        return "flying-pigs";
+    }
+
+    @Override
     public BlockVector3 coordinates() {
         return TASK_COORDINATES;
     }
