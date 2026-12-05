@@ -35,7 +35,11 @@ public class MercLauncher implements CustomMob {
         creeper.setCustomNameVisible(true);
         creeper.setMaxFuseTicks(Mercenary.LAUNCHER_TICKS);
         creeper.setExplosionRadius(Mercenary.LAUNCHER_RADIUS);
-        cPdc.set(CustomEggListener.CUSTOM_DAMAGE, PersistentDataType.FLOAT, Mercenary.LAUNCHER_DAMAGE);
+        cPdc.set(
+            CustomEggListener.CUSTOM_DAMAGE_MULTIPLIER,
+            PersistentDataType.FLOAT,
+            Mercenary.LAUNCHER_DAMAGE_MULTIPLIER
+        );
         creeper.ignite();
 
         return creeper;

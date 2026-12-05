@@ -631,7 +631,9 @@ public final class ManaKitListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onFighterDeath(EntityDeathEvent event) {
-        if (!ManaKit.isFighterTarget(event.getEntity())) return;
+        if (
+            !ManaKit.isPlayerOrFighterTarget(event.getEntity())
+        ) return;
         if (
             !(event.getDamageSource().getCausingEntity() instanceof Player attacker)
         ) return;

@@ -44,6 +44,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Trident;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -1635,6 +1636,8 @@ public final class ContainmentLobbyType extends LobbyType {
         private boolean isLineOfSightRelevant(Entity entity) {
             if (entity instanceof Player)
                 return true;
+            if (entity instanceof Trident)
+                return false;
             if (entity instanceof ArmorStand)
                 return isBodyEntity(entity);
             if (entity instanceof LivingEntity)
@@ -3820,8 +3823,18 @@ public final class ContainmentLobbyType extends LobbyType {
                 for (int index = 0; index < targets.size(); index++) {
                     Player target = targets.get(index);
                     if (targetLocations.get(index).distanceSquared(point.location()) <= 0.36 &&
-                            !target.getUniqueId().equals(point.ownerId()))
-                        killPlayer(target, Bukkit.getPlayer(point.ownerId()));
+                            !target.getUniqueId().equals(point.ownerId()) &&
+                            !target.hasPotionEffect(PotionEffectType.WITHER)) {
+                        target.addPotionEffect(
+                                new PotionEffect(
+                                        PotionEffectType.WITHER,
+                                        5 * 20,
+                                        2,
+                                        false,
+                                        false,
+                                        true),
+                                true);
+                    }
                 }
             }
         }

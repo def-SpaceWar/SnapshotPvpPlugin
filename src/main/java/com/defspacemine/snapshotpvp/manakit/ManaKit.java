@@ -130,13 +130,10 @@ public abstract class ManaKit {
         return player.getWorld().getName().endsWith(SHADOW_SUFFIX);
     }
 
-    public static boolean isFighterTarget(Entity entity) {
-        return entity instanceof Mannequin mannequin &&
-            MannequinFighter.isFighter(mannequin);
-    }
-
     public static boolean isPlayerOrFighterTarget(Entity entity) {
-        return entity instanceof Player || isFighterTarget(entity);
+        return entity instanceof Player ||
+            (entity instanceof Mannequin mannequin &&
+                MannequinFighter.countsAsPlayer(mannequin));
     }
 
     public static int getShadowWorldTimer(Player player) {

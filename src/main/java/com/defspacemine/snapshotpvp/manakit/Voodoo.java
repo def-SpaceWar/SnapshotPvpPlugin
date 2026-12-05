@@ -104,6 +104,12 @@ public class Voodoo extends ManaKit {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
 
         Player linkedTarget = getPlayerFromPDC(pdc, linkedTargetUUID);
+        if (linkedTarget != null && linkedTarget.isDead()) {
+            removeExistingDoll(p);
+            pdc.set(linkedTargetUUID, PersistentDataType.STRING, "");
+            pdc.set(isSelfBoundKey, PersistentDataType.BOOLEAN, false);
+            linkedTarget = null;
+        }
         Player potentialTarget = getPlayerFromPDC(pdc, potentialTargetUUID);
         Mannequin doll = getDoll(p);
 

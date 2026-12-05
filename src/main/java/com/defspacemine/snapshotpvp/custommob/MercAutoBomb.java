@@ -37,7 +37,11 @@ public class MercAutoBomb implements CustomMob {
         creeper.setCustomNameVisible(true);
         creeper.setMaxFuseTicks(Mercenary.AUTO_BOMB_TICKS);
         creeper.setExplosionRadius(Mercenary.AUTO_BOMB_RADIUS);
-        cPdc.set(CustomEggListener.CUSTOM_DAMAGE, PersistentDataType.FLOAT, Mercenary.AUTO_BOMB_DAMAGE);
+        cPdc.set(
+            CustomEggListener.CUSTOM_DAMAGE_MULTIPLIER,
+            PersistentDataType.FLOAT,
+            Mercenary.AUTO_BOMB_DAMAGE_MULTIPLIER
+        );
         creeper.ignite();
 
         return creeper;

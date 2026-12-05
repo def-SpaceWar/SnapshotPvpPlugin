@@ -211,8 +211,14 @@ public class Juggernaut extends ManaKit {
         double posX = pos.x();
         double posY = pos.y();
         double posZ = pos.z();
+        int meter = pdc.getOrDefault(
+            unstoppableMeter,
+            PersistentDataType.INTEGER,
+            0
+        );
         for (Entity entity : world.getEntities()) {
             if (!(entity instanceof LivingEntity l)) continue;
+            if (entity.equals(p)) continue;
             if (SnapshotPvpPlugin.isSameTeam(p, l)) continue;
             Location lPos = l.getLocation();
             if (
@@ -220,6 +226,7 @@ public class Juggernaut extends ManaKit {
                 square(lPos.x() - posX) + square(lPos.z() - posZ) >
                     SMASH_RADIUS_SQUARED
             ) continue;
+            if (l instanceof Player) meter = Math.min(400, meter + 100);
             if (
                 jumpBoost != null && jumpBoost.getAmplifier() == 255
             ) l.addPotionEffect(jumpBoost);
@@ -232,6 +239,7 @@ public class Juggernaut extends ManaKit {
                 0.8f
             );
         }
+        pdc.set(unstoppableMeter, PersistentDataType.INTEGER, meter);
 
         java.util.Random random =
             java.util.concurrent.ThreadLocalRandom.current();

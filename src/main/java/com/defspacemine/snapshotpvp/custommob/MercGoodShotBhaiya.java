@@ -32,7 +32,11 @@ public class MercGoodShotBhaiya implements CustomMob {
         creeper.setCustomNameVisible(true);
         creeper.setMaxFuseTicks(0);
         creeper.setExplosionRadius(Mercenary.GOOD_SHOT_BHAIYA_RADIUS);
-        cPdc.set(CustomEggListener.CUSTOM_DAMAGE, PersistentDataType.FLOAT, Mercenary.GSB_DAMAGE);
+        cPdc.set(
+            CustomEggListener.CUSTOM_DAMAGE_MULTIPLIER,
+            PersistentDataType.FLOAT,
+            Mercenary.GSB_DAMAGE_MULTIPLIER
+        );
         creeper.ignite();
 
         return creeper;

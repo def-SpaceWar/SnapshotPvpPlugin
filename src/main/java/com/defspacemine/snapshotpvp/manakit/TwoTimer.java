@@ -16,6 +16,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Color;
@@ -39,6 +40,7 @@ import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
@@ -65,7 +67,7 @@ public class TwoTimer extends ManaKit {
     private static final int SWORD_TP_HITS = 5;
     private static final double TP_DISTANCE = 3.5;
 
-    private static final int TWIN_TOY_COST = 12; // 12 attacks to summon Twin Toy
+    private static final int TWIN_TOY_COST = 9; // 9 attacks to summon Twin Toy
     private static final int SWAP_COOLDOWN_TICKS = 100; // 5 seconds between swaps
     private static final int JACK_RESTOCK_TICKS = 200; // 10 seconds per Jack in the Box
     private static final int OUT_OF_COMBAT_HEAL_TICKS = 300; // 15 seconds out of combat[cite: 2]
@@ -90,15 +92,6 @@ public class TwoTimer extends ManaKit {
     private final NamespacedKey twinUpgradedKey =
         ManaKitListener.MANA_KIT_DATABOOL0;
 
-    // Item & Entity PDC tags
-    private final NamespacedKey leftSwordTag = new NamespacedKey(
-        "defspacemine",
-        "twotimer_left_sword"
-    );
-    private final NamespacedKey rightSwordTag = new NamespacedKey(
-        "defspacemine",
-        "twotimer_right_sword"
-    );
     private final NamespacedKey twinEntityOwnerTag = new NamespacedKey(
         "defspacemine",
         "twotimer_twin_owner"
@@ -125,8 +118,6 @@ public class TwoTimer extends ManaKit {
             16,
             -185
         );
-
-        ensureSwordsTagged(p);
     }
 
     @Override
@@ -159,7 +150,6 @@ public class TwoTimer extends ManaKit {
     @Override
     public void onEnterCombat(Player p) {
         resetKit(p);
-        ensureSwordsTagged(p);
         p.getPersistentDataContainer().set(
             outOfCombatKey,
             PersistentDataType.INTEGER,
@@ -180,14 +170,21 @@ public class TwoTimer extends ManaKit {
     }
 
     @Override
+    public void onKill(Player p, EntityDeathEvent e) {
+        Mannequin twin = getTwinToy(p);
+        if (twin == null) return;
+
+        twin.setHealth(twin.getMaxHealth());
+        activateTwinRegeneration(twin);
+    }
+
+    @Override
     public void onIdleTick(Player p) {
         handleHungerAndOutOfCombatHeal(p);
     }
 
     @Override
     public void onCombatTick(Player p) {
-        ensureSwordsTagged(p);
-
         int killstreak = SnapshotPvpPlugin.getPlayerScore(p, "dummyKillstreak");
         PersistentDataContainer pdc = p.getPersistentDataContainer();
 
@@ -339,7 +336,7 @@ public class TwoTimer extends ManaKit {
                 ChatColor.GRAY +
                 " | " +
                 ChatColor.RED +
-                "KS: " +
+                "Killstreak: " +
                 ChatColor.WHITE +
                 killstreak +
                 "/4"
@@ -431,13 +428,7 @@ public class TwoTimer extends ManaKit {
         }
 
         ItemStack held = p.getInventory().getItemInMainHand();
-        if (held == null || !held.hasItemMeta()) return;
-
-        PersistentDataContainer itemPdc = held
-            .getItemMeta()
-            .getPersistentDataContainer();
-
-        if (itemPdc.has(leftSwordTag, PersistentDataType.BYTE)) {
+        if (isNamedSword(held, "Left Step Blade")) {
             int hits =
                 pdc.getOrDefault(leftHitsKey, PersistentDataType.INTEGER, 0) +
                 1;
@@ -447,7 +438,7 @@ public class TwoTimer extends ManaKit {
             } else {
                 pdc.set(leftHitsKey, PersistentDataType.INTEGER, hits);
             }
-        } else if (itemPdc.has(rightSwordTag, PersistentDataType.BYTE)) {
+        } else if (isNamedSword(held, "Right Step Blade")) {
             int hits =
                 pdc.getOrDefault(rightHitsKey, PersistentDataType.INTEGER, 0) +
                 1;
@@ -541,12 +532,7 @@ public class TwoTimer extends ManaKit {
             return;
         }
 
-        if (!item.hasItemMeta()) return;
-        PersistentDataContainer itemPdc = item
-            .getItemMeta()
-            .getPersistentDataContainer();
-
-        if (itemPdc.has(leftSwordTag, PersistentDataType.BYTE)) {
+        if (isNamedSword(item, "Left Step Blade")) {
             if (p.hasCooldown(item.getType())) return;
             int hits = pdc.getOrDefault(
                 leftHitsKey,
@@ -561,7 +547,7 @@ public class TwoTimer extends ManaKit {
             return;
         }
 
-        if (itemPdc.has(rightSwordTag, PersistentDataType.BYTE)) {
+        if (isNamedSword(item, "Right Step Blade")) {
             if (p.hasCooldown(item.getType())) return;
             int hits = pdc.getOrDefault(
                 rightHitsKey,
@@ -577,101 +563,18 @@ public class TwoTimer extends ManaKit {
         }
     }
 
-    private void ensureSwordsTagged(Player p) {
-        PlayerInventory inv = p.getInventory();
-        boolean hasLeft = false;
-        boolean hasRight = false;
+    private boolean isNamedSword(ItemStack item, String name) {
+        if (
+            item == null ||
+            !item.getType().name().endsWith("_SWORD") ||
+            !item.hasItemMeta()
+        ) return false;
 
-        for (ItemStack item : inv.getContents()) {
-            if (item == null || !item.hasItemMeta()) continue;
-            PersistentDataContainer pdc = item
-                .getItemMeta()
-                .getPersistentDataContainer();
-            if (pdc.has(leftSwordTag, PersistentDataType.BYTE)) hasLeft = true;
-            if (pdc.has(rightSwordTag, PersistentDataType.BYTE)) hasRight =
-                true;
-        }
-
-        if (hasLeft && hasRight) return;
-
-        for (ItemStack item : inv.getContents()) {
-            if (
-                item == null || !item.getType().name().endsWith("_SWORD")
-            ) continue;
-            ItemMeta meta = item.getItemMeta();
-            if (meta == null) continue;
-            PersistentDataContainer pdc = meta.getPersistentDataContainer();
-            if (
-                pdc.has(leftSwordTag, PersistentDataType.BYTE) ||
-                pdc.has(rightSwordTag, PersistentDataType.BYTE)
-            ) continue;
-
-            if (!hasLeft) {
-                pdc.set(leftSwordTag, PersistentDataType.BYTE, (byte) 1);
-                if (!meta.hasDisplayName()) {
-                    meta.displayName(
-                        Component.text("Left Step Blade", NamedTextColor.AQUA)
-                            .decoration(TextDecoration.BOLD, true)
-                            .decoration(TextDecoration.ITALIC, false)
-                    );
-                }
-                item.setItemMeta(meta);
-                hasLeft = true;
-            } else if (!hasRight) {
-                pdc.set(rightSwordTag, PersistentDataType.BYTE, (byte) 1);
-                if (!meta.hasDisplayName()) {
-                    meta.displayName(
-                        Component.text("Right Step Blade", NamedTextColor.GOLD)
-                            .decoration(TextDecoration.BOLD, true)
-                            .decoration(TextDecoration.ITALIC, false)
-                    );
-                }
-                item.setItemMeta(meta);
-                hasRight = true;
-            }
-        }
-
-        if (!hasLeft) {
-            ItemStack left = new ItemStack(Material.IRON_SWORD);
-            ItemMeta meta = left.getItemMeta();
-            meta.displayName(
-                Component.text("Left Step Blade", NamedTextColor.AQUA)
-                    .decoration(TextDecoration.BOLD, true)
-                    .decoration(TextDecoration.ITALIC, false)
-            );
-            meta.setUnbreakable(true);
-            meta.addEnchant(Enchantment.VANISHING_CURSE, 1, true);
-            meta.addEnchant(Enchantment.SHARPNESS, 2, true);
-            meta.addEnchant(Enchantment.BREACH, 2, true);
-            meta.getPersistentDataContainer().set(
-                leftSwordTag,
-                PersistentDataType.BYTE,
-                (byte) 1
-            );
-            left.setItemMeta(meta);
-            inv.addItem(left);
-        }
-
-        if (!hasRight) {
-            ItemStack right = new ItemStack(Material.IRON_SWORD);
-            ItemMeta meta = right.getItemMeta();
-            meta.displayName(
-                Component.text("Right Step Blade", NamedTextColor.GOLD)
-                    .decoration(TextDecoration.BOLD, true)
-                    .decoration(TextDecoration.ITALIC, false)
-            );
-            meta.setUnbreakable(true);
-            meta.addEnchant(Enchantment.VANISHING_CURSE, 1, true);
-            meta.addEnchant(Enchantment.SHARPNESS, 2, true);
-            meta.addEnchant(Enchantment.BREACH, 2, true);
-            meta.getPersistentDataContainer().set(
-                rightSwordTag,
-                PersistentDataType.BYTE,
-                (byte) 1
-            );
-            right.setItemMeta(meta);
-            inv.addItem(right);
-        }
+        Component displayName = item.getItemMeta().displayName();
+        return displayName != null &&
+            PlainTextComponentSerializer.plainText()
+                .serialize(displayName)
+                .equals(name);
     }
 
     private void teleportSideways(
@@ -789,7 +692,9 @@ public class TwoTimer extends ManaKit {
             twin,
             MannequinFighter.Difficulty.HARD
         );
+        fighter.setPlayer(false);
         twins.put(owner.getUniqueId(), fighter);
+        activateTwinRegeneration(twin);
 
         PersistentDataContainer pdc = owner.getPersistentDataContainer();
         pdc.set(
@@ -858,6 +763,17 @@ public class TwoTimer extends ManaKit {
             }
         }
 
+        if (killstreak >= 3) {
+            twin.addPotionEffect(
+                new PotionEffect(PotionEffectType.STRENGTH, 100, 0)
+            );
+        }
+        if (killstreak >= 4) {
+            twin.addPotionEffect(
+                new PotionEffect(PotionEffectType.SPEED, 100, 1)
+            );
+        }
+
         EntityEquipment equip = twin.getEquipment();
         if (equip != null) {
             equip.setArmorContents(
@@ -888,10 +804,22 @@ public class TwoTimer extends ManaKit {
         twin.setCustomNameVisible(true);
     }
 
+    private void activateTwinRegeneration(Mannequin twin) {
+        twin.addPotionEffect(
+            new PotionEffect(
+                PotionEffectType.REGENERATION,
+                TWIN_KILL_REGEN_TICKS,
+                0
+            ),
+            true
+        );
+    }
+
     private MannequinFighter getTwinFighter(Player owner, Mannequin twin) {
         MannequinFighter fighter = twins.get(owner.getUniqueId());
         if (fighter == null || !fighter.mannequin.equals(twin)) {
             fighter = new MannequinFighter(SnapshotPvpPlugin.instance, twin);
+            fighter.setPlayer(false);
             twins.put(owner.getUniqueId(), fighter);
         }
         return fighter;

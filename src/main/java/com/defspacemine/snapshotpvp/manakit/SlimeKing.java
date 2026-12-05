@@ -2,6 +2,7 @@ package com.defspacemine.snapshotpvp.manakit;
 
 import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 import com.defspacemine.snapshotpvp.customegg.CustomEggListener;
+import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -23,8 +24,10 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ArmorMeta;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.LeatherArmorMeta;
 import org.bukkit.inventory.meta.trim.ArmorTrim;
 import org.bukkit.inventory.meta.trim.TrimMaterial;
@@ -45,7 +48,8 @@ public class SlimeKing extends ManaKit implements Listener {
     final int SLIME_COLOR = 0xAAFF99;
     final int MAGMA_COLOR = 0xAA3322;
     final int MINION_DURATION = 400;
-    final int SPAWN_COOLDOWN = 200;
+    final int MINION_SPAWN_COST = 50;
+    final int SPAWN_COOLDOWN = 400;
 
     final double SLIME_METER_RATE = 1.5; // blocks per 1% slime meter
     final double SLIME_METER_RATE_SQ = SLIME_METER_RATE * SLIME_METER_RATE;
@@ -57,6 +61,10 @@ public class SlimeKing extends ManaKit implements Listener {
     private final NamespacedKey lastLocXKey = ManaKitListener.MANA_KIT_DATADBL0;
     private final NamespacedKey lastLocYKey = ManaKitListener.MANA_KIT_DATADBL1;
     private final NamespacedKey lastLocZKey = ManaKitListener.MANA_KIT_DATADBL2;
+    private final NamespacedKey minionSpawnItemKey = new NamespacedKey(
+        "defspacemine",
+        "slime_king_minion_spawn"
+    );
 
     public SlimeKing() {
         super("slime_king", "Slime King", "[Utility Armada]", 0);
@@ -77,6 +85,7 @@ public class SlimeKing extends ManaKit implements Listener {
             13,
             -185
         );
+        p.getInventory().addItem(createMinionSpawnItem());
 
         updateArmorColor(p, Color.fromRGB(SLIME_COLOR));
     }
@@ -219,42 +228,17 @@ public class SlimeKing extends ManaKit implements Listener {
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (
-            e.getDamageSource().getDamageType() != DamageType.PLAYER_ATTACK
-        ) return;
+        if (e.getDamageSource().getDamageType() != DamageType.PLAYER_ATTACK) {
+            return;
+        }
 
         PersistentDataContainer pdc = p.getPersistentDataContainer();
-        int spawnTimer = pdc.getOrDefault(
-            spawnTimerKey,
-            PersistentDataType.INTEGER,
-            0
-        );
-
-        int currentMeter = pdc.getOrDefault(
+        int meter = pdc.getOrDefault(meterKey, PersistentDataType.INTEGER, 0);
+        pdc.set(
             meterKey,
             PersistentDataType.INTEGER,
-            0
+            Math.max(0, meter - 8)
         );
-
-        int newMeter = Math.max(0, currentMeter - 8);
-        pdc.set(meterKey, PersistentDataType.INTEGER, newMeter);
-
-        if (spawnTimer > 0) return;
-
-        boolean isMagma = pdc.getOrDefault(
-            isMagmaModeKey,
-            PersistentDataType.BOOLEAN,
-            false
-        );
-
-        spawnSlimeOrMagma(
-            e.getEntity().getLocation(),
-            isMagma,
-            p,
-            currentMeter
-        );
-
-        pdc.set(spawnTimerKey, PersistentDataType.INTEGER, SPAWN_COOLDOWN);
     }
 
     private void spawnSlimeOrMagma(
@@ -359,6 +343,21 @@ public class SlimeKing extends ManaKit implements Listener {
         ItemStack item = e.getItem();
         if (item == null) return;
 
+        if (isMinionSpawnItem(item)) {
+            e.setCancelled(true);
+            if (e.getHand() != EquipmentSlot.HAND) return;
+
+            boolean isMagma = p
+                .getPersistentDataContainer()
+                .getOrDefault(
+                    isMagmaModeKey,
+                    PersistentDataType.BOOLEAN,
+                    false
+                );
+            spawnMinion(p, isMagma);
+            return;
+        }
+
         boolean isSlimeItem = item.getType() == Material.SLIME_BALL;
         boolean isMagmaItem = item.getType() == Material.MAGMA_CREAM;
 
@@ -378,6 +377,54 @@ public class SlimeKing extends ManaKit implements Listener {
         } else if (!isMagma && isMagmaItem) {
             setMagmaMode(p);
         }
+    }
+
+    private ItemStack createMinionSpawnItem() {
+        ItemStack item = new ItemStack(Material.SLIME_BLOCK);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(
+            Component.text("Spawn Minion", NamedTextColor.GREEN)
+                .decoration(TextDecoration.ITALIC, false)
+        );
+        meta.lore(
+            List.of(
+                Component.text("Consumes 50 meter", NamedTextColor.GRAY)
+                    .decoration(TextDecoration.ITALIC, false)
+            )
+        );
+        meta.getPersistentDataContainer().set(
+            minionSpawnItemKey,
+            PersistentDataType.BYTE,
+            (byte) 1
+        );
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private boolean isMinionSpawnItem(ItemStack item) {
+        ItemMeta meta = item.getItemMeta();
+        return meta != null &&
+            meta
+                .getPersistentDataContainer()
+                .has(minionSpawnItemKey, PersistentDataType.BYTE);
+    }
+
+    private void spawnMinion(Player p, boolean isMagma) {
+        PersistentDataContainer pdc = p.getPersistentDataContainer();
+        int meter = pdc.getOrDefault(meterKey, PersistentDataType.INTEGER, 0);
+        int spawnTimer = pdc.getOrDefault(
+            spawnTimerKey,
+            PersistentDataType.INTEGER,
+            0
+        );
+        if (spawnTimer > 0 || meter < MINION_SPAWN_COST) {
+            p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1.0f, 1.0f);
+            return;
+        }
+
+        pdc.set(meterKey, PersistentDataType.INTEGER, meter - MINION_SPAWN_COST);
+        pdc.set(spawnTimerKey, PersistentDataType.INTEGER, SPAWN_COOLDOWN);
+        spawnSlimeOrMagma(p.getLocation(), isMagma, p, meter);
     }
 
     private void setMagmaMode(Player p) {

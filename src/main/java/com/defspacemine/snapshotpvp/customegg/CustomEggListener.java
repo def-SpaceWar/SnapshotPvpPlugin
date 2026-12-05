@@ -23,6 +23,7 @@ import com.defspacemine.snapshotpvp.manakit.LightPaladin;
 import io.papermc.paper.event.entity.WardenAngerChangeEvent;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -47,6 +48,7 @@ import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Creaking;
 import org.bukkit.entity.Creeper;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Firework;
@@ -56,7 +58,9 @@ import org.bukkit.entity.MagmaCube;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Slime;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.entity.TippedArrow;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Warden;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -111,6 +115,8 @@ public class CustomEggListener implements Listener {
     private static final String OMNISCIENT_TAG = "omniscient";
 
     private static final Map<String, CustomMob> registry = new HashMap<>();
+    private final Map<UUID, TextDisplay> explosiveTimerDisplays =
+        new HashMap<>();
 
     public static void register(CustomMob mob) {
         registry.put(mob.getId(), mob);
@@ -182,6 +188,7 @@ public class CustomEggListener implements Listener {
 
         startGlobalAggroTask();
         startSlimeDamageTask();
+        startExplosionCountdownTask();
     }
 
     @EventHandler
@@ -254,7 +261,8 @@ public class CustomEggListener implements Listener {
             PersistentDataType.FLOAT,
             1f
         );
-        e.setDamage(damage * multiplier);
+        double finalDamage = damage * multiplier;
+        e.setDamage(finalDamage);
 
         Player owner = getOwner(entity);
         if (owner == null) return;
@@ -275,7 +283,7 @@ public class CustomEggListener implements Listener {
                     plugin,
                     () -> {
                         if (victim.isValid() && !victim.isDead()) victim.damage(
-                            damage,
+                            finalDamage,
                             DamageSource.builder(DamageType.EXPLOSION)
                                 .withDirectEntity(creeper)
                                 .withCausingEntity(owner)
@@ -300,7 +308,7 @@ public class CustomEggListener implements Listener {
                 plugin,
                 () -> {
                     if (victim.isValid() && !victim.isDead()) victim.damage(
-                        damage,
+                        finalDamage,
                         DamageSource.builder(dmgSrc.getDamageType())
                             .withDirectEntity(direct)
                             .withCausingEntity(owner)
@@ -766,6 +774,7 @@ public class CustomEggListener implements Listener {
                                             1.0f
                                     );
                             }
+
                         }
                     }
                 }
@@ -773,6 +782,85 @@ public class CustomEggListener implements Listener {
             0L,
             1L
         );
+    }
+
+    private void startExplosionCountdownTask() {
+        Bukkit.getScheduler().runTaskTimer(
+            plugin,
+            task -> {
+                Set<UUID> activeExplosives = new HashSet<>();
+                for (World world : Bukkit.getWorlds()) {
+                    for (Creeper creeper : world.getEntitiesByClass(
+                        Creeper.class
+                    )) {
+                        int fuseTicks = creeper.getFuseTicks();
+                        if (!creeper.isIgnited() && fuseTicks <= 0) continue;
+
+                        updateExplosiveCountdown(
+                            creeper,
+                            Math.max(
+                                0,
+                                creeper.getMaxFuseTicks() - fuseTicks
+                            ),
+                            activeExplosives
+                        );
+                    }
+
+                    for (TNTPrimed tnt : world.getEntitiesByClass(
+                        TNTPrimed.class
+                    )) {
+                        updateExplosiveCountdown(
+                            tnt,
+                            Math.max(0, tnt.getFuseTicks()),
+                            activeExplosives
+                        );
+                    }
+                }
+
+                for (UUID id : new HashSet<>(explosiveTimerDisplays.keySet())) {
+                    if (!activeExplosives.contains(id)) {
+                        removeExplosiveTimer(id);
+                    }
+                }
+            },
+            0L,
+            2L
+        );
+    }
+
+    private void updateExplosiveCountdown(
+        Entity entity,
+        int remainingTicks,
+        Set<UUID> activeExplosives
+    ) {
+        UUID id = entity.getUniqueId();
+        TextDisplay display = explosiveTimerDisplays.get(id);
+        Location displayLocation = entity
+            .getLocation()
+            .add(0, entity.getHeight() + 0.5, 0);
+        if (display == null || !display.isValid()) {
+            display = entity
+                .getWorld()
+                .spawn(displayLocation, TextDisplay.class, textDisplay -> {
+                    textDisplay.setBillboard(Display.Billboard.CENTER);
+                    textDisplay.setDefaultBackground(false);
+                    textDisplay.setSeeThrough(true);
+                    textDisplay.setShadowed(true);
+                    textDisplay.setPersistent(false);
+                });
+            explosiveTimerDisplays.put(id, display);
+        }
+        display.text(Component.text(
+            String.format(Locale.ROOT, "%.1fs", remainingTicks / 20.0),
+            NamedTextColor.YELLOW
+        ));
+        display.teleport(displayLocation);
+        activeExplosives.add(id);
+    }
+
+    private void removeExplosiveTimer(UUID id) {
+        TextDisplay display = explosiveTimerDisplays.remove(id);
+        if (display != null && display.isValid()) display.remove();
     }
 
     @EventHandler

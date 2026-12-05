@@ -75,6 +75,7 @@ public class MannequinFighter {
     public final Mannequin mannequin;
     private final Plugin plugin;
     private final Difficulty difficulty;
+    private boolean countsAsPlayer = true;
     // How close it closes in before holding position; re-rolled after every swing
     private double approachFactor;
 
@@ -595,12 +596,25 @@ public class MannequinFighter {
         ACTIVE_FIGHTERS.add(this);
     }
 
+    public void setPlayer(boolean player) {
+        countsAsPlayer = player;
+    }
+
     public static boolean isFighter(Mannequin mannequin) {
         return ACTIVE_FIGHTERS
             .stream()
             .anyMatch(fighter ->
                 fighter.mannequin.getUniqueId().equals(mannequin.getUniqueId())
             );
+    }
+
+    public static boolean countsAsPlayer(Mannequin mannequin) {
+        for (MannequinFighter fighter : ACTIVE_FIGHTERS) {
+            if (
+                fighter.mannequin.getUniqueId().equals(mannequin.getUniqueId())
+            ) return fighter.countsAsPlayer;
+        }
+        return false;
     }
 
     public static void stopAll() {
