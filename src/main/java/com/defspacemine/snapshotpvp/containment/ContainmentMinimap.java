@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -33,6 +34,12 @@ public final class ContainmentMinimap {
     private static final Color ROOM_COLOR = new Color(218, 183, 108);
     private static final Color HALLWAY_COLOR = new Color(103, 157, 170);
     private static final Color OPEN_COLOR = new Color(45, 61, 70);
+    /**
+     * Layouts per map id. Building one scans every block of the map (~340k
+     * lookups), and every game pastes the same template, so it is built once
+     * per server run. Restart the server after editing the template map.
+     */
+    private static final Map<String, Color[]> LAYOUT_CACHE = new ConcurrentHashMap<>();
 
     private final MapView mapView;
     private final ContainmentMapBounds bounds;
@@ -41,6 +48,7 @@ public final class ContainmentMinimap {
     public ContainmentMinimap(
         World mapWorld,
         ContainmentMapBounds bounds,
+        String layoutKey,
         Function<UUID, Optional<BlockVector3>> taskCoordinates
     ) {
         this.bounds = Objects.requireNonNull(bounds);
@@ -56,6 +64,7 @@ public final class ContainmentMinimap {
         }
         this.renderer = new PersonalMarkerRenderer(
             bounds,
+            Objects.requireNonNull(layoutKey),
             Objects.requireNonNull(taskCoordinates)
         );
         mapView.addRenderer(renderer);
@@ -110,16 +119,19 @@ public final class ContainmentMinimap {
 
     private static final class PersonalMarkerRenderer extends MapRenderer {
         private final ContainmentMapBounds bounds;
+        private final String layoutKey;
         private final Function<UUID, Optional<BlockVector3>> taskCoordinates;
         private final Map<UUID, Color[]> renderedLayouts = new HashMap<>();
         private Color[] layout;
 
         private PersonalMarkerRenderer(
             ContainmentMapBounds bounds,
+            String layoutKey,
             Function<UUID, Optional<BlockVector3>> taskCoordinates
         ) {
             super(true);
             this.bounds = bounds;
+            this.layoutKey = layoutKey;
             this.taskCoordinates = taskCoordinates;
         }
 
@@ -174,7 +186,10 @@ public final class ContainmentMinimap {
 
         private Color[] layoutFor(MapView map) {
             if (layout == null) {
-                layout = createLayout(map);
+                layout = LAYOUT_CACHE.computeIfAbsent(
+                    layoutKey,
+                    ignored -> createLayout(map)
+                );
             }
             return layout;
         }
