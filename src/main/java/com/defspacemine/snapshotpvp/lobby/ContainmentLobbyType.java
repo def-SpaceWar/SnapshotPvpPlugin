@@ -3228,7 +3228,7 @@ public final class ContainmentLobbyType extends LobbyType {
             LeatherArmorMeta meta = (LeatherArmorMeta) item.getItemMeta();
             meta.setColor(dye.getColor());
             meta.setUnbreakable(true);
-            meta.addEnchant(Enchantment.PROTECTION, 4, true);
+            meta.addEnchant(Enchantment.PROTECTION, 2, true);
             item.setItemMeta(meta);
             return item;
         }
@@ -3596,7 +3596,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     continue;
                 LeatherArmorMeta meta = (LeatherArmorMeta) piece.getItemMeta();
                 meta.setColor(colors.get(colorIndex++ % colors.size()).getColor());
-                meta.addEnchant(Enchantment.PROTECTION, 4, true);
+                meta.addEnchant(Enchantment.PROTECTION, 2, true);
                 piece.setItemMeta(meta);
             }
             player.getInventory().setArmorContents(armor);
