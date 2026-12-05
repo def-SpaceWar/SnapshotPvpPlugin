@@ -196,14 +196,19 @@ public final class ContainmentTaskManager {
         Map<UUID, ContainmentRole> roles
     ) {
         if (!started || destroyed) return;
-        currentEligiblePlayers = List.copyOf(eligiblePlayers);
-        currentRoles = Map.copyOf(roles);
-        for (ActiveAssignment assignment : List.copyOf(assignments.values())) {
-            if (assignment.active) {
-                assignment.entry.task.onTick(
-                    assignment.player,
-                    assignment.context
-                );
+        // Read-only views for task contexts; no need to copy them every tick.
+        currentEligiblePlayers = eligiblePlayers instanceof List<Player> list
+            ? list
+            : List.copyOf(eligiblePlayers);
+        currentRoles = roles;
+        if (!assignments.isEmpty()) {
+            for (ActiveAssignment assignment : List.copyOf(assignments.values())) {
+                if (assignment.active) {
+                    assignment.entry.task.onTick(
+                        assignment.player,
+                        assignment.context
+                    );
+                }
             }
         }
         for (ContainmentAlignment alignment : ContainmentAlignment.values()) {
@@ -320,12 +325,9 @@ public final class ContainmentTaskManager {
         Collection<Player> eligiblePlayers,
         Map<UUID, ContainmentRole> roles
     ) {
-        List<Candidate> candidates = candidatesFor(
-            alignment,
-            eligiblePlayers,
-            roles
-        );
-        if (candidates.isEmpty()) {
+        // Runs every tick: an allocation-free check, with the full candidate
+        // list only built on the tick a task is actually handed out.
+        if (!hasCandidate(alignment, eligiblePlayers, roles)) {
             ticksUntilAssignments.put(alignment, -1);
             return;
         }
@@ -343,14 +345,48 @@ public final class ContainmentTaskManager {
             return;
         }
 
-        assignOneTask(candidates);
-        if (
-            candidatesFor(alignment, eligiblePlayers, roles).isEmpty()
-        ) {
+        assignOneTask(candidatesFor(alignment, eligiblePlayers, roles));
+        if (!hasCandidate(alignment, eligiblePlayers, roles)) {
             ticksUntilAssignments.put(alignment, -1);
         } else {
             scheduleNextAssignment(alignment);
         }
+    }
+
+    private boolean hasCandidate(
+        ContainmentAlignment alignment,
+        Collection<Player> eligiblePlayers,
+        Map<UUID, ContainmentRole> roles
+    ) {
+        for (Player player : eligiblePlayers) {
+            UUID playerId = player.getUniqueId();
+            ContainmentRole role = roles.get(playerId);
+            if (
+                role != null &&
+                !assignments.containsKey(playerId) &&
+                player.getWorld().equals(mapWorld) &&
+                hasTasksFor(alignment, role)
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasTasksFor(
+        ContainmentAlignment alignment,
+        ContainmentRole role
+    ) {
+        for (var entry : availableTasks.entrySet()) {
+            if (
+                !entry.getValue().isEmpty() &&
+                alignmentOf(entry.getKey()) == alignment &&
+                entry.getKey().accepts(role)
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<Candidate> candidatesFor(
