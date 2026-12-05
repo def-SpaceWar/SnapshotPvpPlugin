@@ -2,11 +2,10 @@ package com.defspacemine.snapshotpvp.map;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.bukkit.Art;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.block.BlockFace;
-import org.bukkit.entity.Painting;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
 
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.WorldEdit;
@@ -24,7 +23,7 @@ public class GameMapUtil {
     public static void cloneMap(
             World sourceWorld, BlockVector3 min, BlockVector3 max,
             World destWorld, BlockVector3 targetLoc) {
-        List<PaintingSnapshot> paintings = copyablePaintings(
+        List<EntitySnapshot> entities = copyableEntities(
                 sourceWorld,
                 min,
                 max);
@@ -45,11 +44,11 @@ public class GameMapUtil {
                         clipboard,
                         region.getMinimumPoint());
                 copy.setCopyingBiomes(true);
-                copy.setCopyingEntities(true);
+                copy.setCopyingEntities(false);
                 Operations.complete(copy);
             } catch (Exception exception) {
                 throw new IllegalStateException(
-                        "Could not copy map blocks and entities from " +
+                        "Could not copy map blocks from " +
                                 sourceWorld.getName(),
                         exception);
             }
@@ -64,77 +63,70 @@ public class GameMapUtil {
                 var pasteOp = holder.createPaste(destSession)
                         .to(targetLoc)
                         .copyBiomes(true)
-                        .copyEntities(true)
+                        .copyEntities(false)
                         .ignoreAirBlocks(false)
                         .build();
 
                 Operations.complete(pasteOp);
             } catch (Exception exception) {
                 throw new IllegalStateException(
-                        "Could not paste map blocks and entities into " +
+                        "Could not paste map blocks into " +
                                 destWorld.getName(),
                         exception);
             }
         }
 
-        copyPaintings(
-                paintings,
+        copyEntities(
+                entities,
                 min,
                 destWorld,
                 targetLoc,
                 targetLoc.add(max.subtract(min)));
     }
 
-    private static List<PaintingSnapshot> copyablePaintings(
+    private static List<EntitySnapshot> copyableEntities(
             World world,
             BlockVector3 min,
             BlockVector3 max) {
         loadRegionChunks(world, min, max);
-        List<PaintingSnapshot> paintings = new ArrayList<>();
-        for (Painting painting : world.getEntitiesByClass(Painting.class)) {
-            Location location = painting.getLocation();
+        List<EntitySnapshot> entities = new ArrayList<>();
+        for (Entity entity : world.getEntities()) {
+            if (entity instanceof Player) continue;
+            Location location = entity.getLocation();
             if (!contains(min, max, location)) continue;
-            paintings.add(
-                    new PaintingSnapshot(
-                            location.clone(),
-                            painting.getArt(),
-                            painting.getFacing()));
+            entities.add(
+                    new EntitySnapshot(
+                            entity.copy(),
+                            location.clone()));
         }
-        return paintings;
+        return entities;
     }
 
-    private static void copyPaintings(
-            List<PaintingSnapshot> paintings,
+    private static void copyEntities(
+            List<EntitySnapshot> entities,
             BlockVector3 sourceMin,
             World targetWorld,
             BlockVector3 targetMin,
             BlockVector3 targetMax) {
         loadRegionChunks(targetWorld, targetMin, targetMax);
-        for (Painting painting : targetWorld.getEntitiesByClass(Painting.class)) {
-            if (contains(targetMin, targetMax, painting.getLocation())) {
-                painting.remove();
+        for (Entity entity : targetWorld.getEntities()) {
+            if (
+                    !(entity instanceof Player) &&
+                            contains(targetMin, targetMax, entity.getLocation())
+            ) {
+                entity.remove();
             }
         }
 
-        for (PaintingSnapshot snapshot : paintings) {
+        for (EntitySnapshot snapshot : entities) {
             Location targetLocation = snapshot.location().clone().add(
                     targetMin.x() - sourceMin.x(),
                     targetMin.y() - sourceMin.y(),
                     targetMin.z() - sourceMin.z());
-            Painting painting = targetWorld.spawn(
-                    targetLocation,
-                    Painting.class);
-            if (!painting.setFacingDirection(snapshot.facing(), true)) {
-                painting.remove();
+            if (!snapshot.entity().spawnAt(targetLocation)) {
                 throw new IllegalStateException(
-                        "Could not restore a painting's facing in " +
-                                targetWorld.getName());
-            }
-            if (!painting.setArt(snapshot.art(), true)) {
-                painting.remove();
-                throw new IllegalStateException(
-                        "Could not restore painting art in " +
-                                targetWorld.getName());
+                        "Could not restore an entity in " + targetWorld.getName()
+                );
             }
         }
     }
@@ -186,8 +178,7 @@ public class GameMapUtil {
         }
     }
 
-    private record PaintingSnapshot(
-            Location location,
-            Art art,
-            BlockFace facing) {}
+    private record EntitySnapshot(
+            Entity entity,
+            Location location) {}
 }

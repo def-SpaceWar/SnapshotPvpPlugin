@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.logging.Level;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -34,6 +35,7 @@ import org.bukkit.block.Block;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -497,8 +499,11 @@ public final class ContainmentLobbyType extends LobbyType {
                 DEFAULT_GAME_DURATION_MINUTES * TICKS_PER_MINUTE;
         private int spreadTicksRemaining;
         private int meetingTicksRemaining;
+        private int startCountdownTicksRemaining;
         private int gameTick;
         private BossBar elevatorBar;
+        private BossBar voteBar;
+        private BossBar startCountdownBar;
 
         private ContainmentLobbyInstance(World world) {
             this.world = world;
@@ -889,12 +894,24 @@ public final class ContainmentLobbyType extends LobbyType {
 
             if (started && elevatorBar != null)
                 elevatorBar.addPlayer(player);
+            if (startCountdownBar != null)
+                startCountdownBar.addPlayer(player);
+            if (meeting && voteBar != null && isAliveParticipant(player))
+                voteBar.addPlayer(player);
             updateLobbyTabVisibility();
         }
 
         @Override
         public void onLeaveLobby(Player player) {
             UUID playerId = player.getUniqueId();
+            if (startCountdownTicksRemaining > 0 &&
+                    playerId.equals(hostId)) {
+                cancelStartCountdown();
+            }
+            if (voteBar != null)
+                voteBar.removePlayer(player);
+            if (startCountdownBar != null)
+                startCountdownBar.removePlayer(player);
             PLAYER_LOBBIES.remove(playerId, this);
             map.stopCrawling(player);
             boolean wasParticipant = participants.contains(playerId);
@@ -937,6 +954,10 @@ public final class ContainmentLobbyType extends LobbyType {
         public void onQuit(PlayerQuitEvent event) {
             Player player = event.getPlayer();
             UUID playerId = player.getUniqueId();
+            if (startCountdownTicksRemaining > 0 &&
+                    playerId.equals(hostId)) {
+                cancelStartCountdown();
+            }
             if (PLAYER_LOBBIES.get(playerId) != this ||
                     !originalProfiles.containsKey(playerId))
                 return;
@@ -957,6 +978,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 player.setFoodLevel(20);
                 player.setSaturation(20);
             }
+            tickStartCountdown();
             if (!started)
                 return;
             map.onTick(mapWorld);
@@ -981,6 +1003,7 @@ public final class ContainmentLobbyType extends LobbyType {
 
             if (meeting) {
                 meetingTicksRemaining--;
+                updateVoteBar();
                 if (meetingTicksRemaining <= 0)
                     resolveMeeting();
             } else if (rolesAssigned) {
@@ -1396,7 +1419,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     alignmentOf(attacker) == ContainmentAlignment.SCIENTIST &&
                     alignmentOf(victim) == ContainmentAlignment.SCIENTIST;
 
-            killPlayer(victim);
+            killPlayer(victim, attacker);
             if (scientistFriendlyFire && !attacker.equals(victim)) {
                 killPlayer(attacker);
             }
@@ -1453,6 +1476,10 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void killPlayer(Player player) {
+            killPlayer(player, null);
+        }
+
+        private void killPlayer(Player player, Player killer) {
             UUID id = player.getUniqueId();
             if (!isAliveParticipant(player))
                 return;
@@ -1467,6 +1494,27 @@ public final class ContainmentLobbyType extends LobbyType {
                     Component.text(
                             "You have died. You can't be reported for 15 seconds, but can be revived if you get lucky.",
                             NamedTextColor.RED));
+            applyPostKillWeakness(killer);
+        }
+
+        private void applyPostKillWeakness(Player killer) {
+            if (killer == null || !isAliveParticipant(killer))
+                return;
+            ContainmentAlignment alignment = alignmentOf(killer);
+            if (
+                    alignment != ContainmentAlignment.INFECTED &&
+                            alignment != ContainmentAlignment.THIRD_PARTY
+            )
+                return;
+            killer.addPotionEffect(
+                    new PotionEffect(
+                            PotionEffectType.WEAKNESS,
+                            10 * 20,
+                            2,
+                            false,
+                            false,
+                            true),
+                    true);
         }
 
         private Body createBody(Player player) {
@@ -1677,14 +1725,29 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void startMeeting(Player reporter, Body reportedBody) {
-            bodies.remove(reportedBody.victimId());
-            bodyCountdownSeconds.remove(reportedBody.victimId());
-            reportedBody.entity().remove();
+            List<String> otherBodyNames = bodies.values()
+                    .stream()
+                    .filter(body ->
+                            !body.victimId().equals(reportedBody.victimId()))
+                    .map(body -> playerName(body.victimId()))
+                    .sorted(String.CASE_INSENSITIVE_ORDER)
+                    .toList();
+            for (Body body : bodies.values())
+                body.entity().remove();
+            bodies.clear();
+            bodyCountdownSeconds.clear();
             suspiciousTrailUntil.clear();
             lastTrailLocations.clear();
             suspiciousTrail.clear();
             meeting = true;
             meetingTicksRemaining = voteDurationSeconds * 20;
+            voteBar = Bukkit.createBossBar(
+                    "Voting ends in 00:" + String.format("%02d", voteDurationSeconds),
+                    BarColor.PURPLE,
+                    BarStyle.SOLID);
+            for (Player player : mapWorld.getPlayers())
+                voteBar.addPlayer(player);
+            updateVoteBar();
             votes.clear();
             meetingReturnLocations.clear();
             map.openMeetingRoom(mapWorld);
@@ -1709,8 +1772,14 @@ public final class ContainmentLobbyType extends LobbyType {
                     Component.text(
                             reporter.getName() +
                                     " reported " +
-                                    Bukkit.getOfflinePlayer(reportedBody.victimId()).getName() +
-                                    ". Voting is open for " +
+                                    playerName(reportedBody.victimId()) +
+                                    ". " +
+                                    (otherBodyNames.isEmpty()
+                                            ? "No other bodies were reported. "
+                                            : "Other bodies reported: " +
+                                                    String.join(", ", otherBodyNames) +
+                                                    ". ") +
+                                    "Voting is open for " +
                                     voteDurationSeconds +
                                     " seconds.",
                             NamedTextColor.GOLD));
@@ -1731,6 +1800,10 @@ public final class ContainmentLobbyType extends LobbyType {
         private void resolveMeeting() {
             meeting = false;
             meetingTicksRemaining = 0;
+            if (voteBar != null) {
+                voteBar.removeAll();
+                voteBar = null;
+            }
             setNameTagsVisible(false);
             for (Player player : getPlayers()) {
                 removeActionItems(player, "vote");
@@ -1950,6 +2023,7 @@ public final class ContainmentLobbyType extends LobbyType {
         @Override
         public void onManagerShutdown() {
             managerShuttingDown = true;
+            cancelStartCountdown();
         }
 
         private void giveHostItem(Player player) {
@@ -2521,33 +2595,105 @@ public final class ContainmentLobbyType extends LobbyType {
         }
 
         private void startGame(Player host) {
-            if (!isHost(host) || started)
+            if (
+                    !isHost(host) ||
+                            started ||
+                            startCountdownTicksRemaining > 0
+            )
                 return;
+            if (!validateStartRequirements(host))
+                return;
+
+            startCountdownTicksRemaining = 5 * 20;
+            startCountdownBar = Bukkit.createBossBar(
+                    "Containment starts in 00:05",
+                    BarColor.YELLOW,
+                    BarStyle.SOLID);
+            for (Player player : getPlayers())
+                startCountdownBar.addPlayer(player);
+            updateStartCountdownBar();
+            broadcast(
+                    Component.text(
+                            "Containment starts in 5 seconds.",
+                            NamedTextColor.YELLOW));
+        }
+
+        private boolean validateStartRequirements(Player host) {
             List<Player> roster = getPlayers();
             if (roster.size() < 3) {
                 host.sendMessage(
                         Component.text(
                                 "At least 3 players are required to start Containment.",
                                 NamedTextColor.RED));
-                return;
+                return false;
             }
             if (requestedCount(ContainmentAlignment.INFECTED) == 0) {
                 host.sendMessage(
                         Component.text(
                                 "Enable at least one Infected role and set the Infected count above zero.",
                                 NamedTextColor.RED));
+                return false;
+            }
+            return true;
+        }
+
+        private void tickStartCountdown() {
+            if (startCountdownTicksRemaining <= 0)
+                return;
+            Player host = hostId == null ? null : Bukkit.getPlayer(hostId);
+            if (host == null || !isHost(host)) {
+                cancelStartCountdown();
                 return;
             }
+
+            startCountdownTicksRemaining--;
+            if (startCountdownTicksRemaining <= 0) {
+                cancelStartCountdown();
+                beginGame(host);
+                return;
+            }
+            updateStartCountdownBar();
+        }
+
+        private void updateStartCountdownBar() {
+            if (startCountdownBar == null)
+                return;
+            int seconds = (startCountdownTicksRemaining + 19) / 20;
+            startCountdownBar.setTitle(
+                    String.format("Containment starts in 00:%02d", seconds));
+            startCountdownBar.setProgress(
+                    Math.max(
+                            0,
+                            Math.min(
+                                    1,
+                                    (double) startCountdownTicksRemaining /
+                                            (5 * 20))));
+        }
+
+        private void cancelStartCountdown() {
+            startCountdownTicksRemaining = 0;
+            if (startCountdownBar != null) {
+                startCountdownBar.removeAll();
+                startCountdownBar = null;
+            }
+        }
+
+        private void beginGame(Player host) {
+            if (!isHost(host) || started)
+                return;
+            if (!validateStartRequirements(host))
+                return;
+            List<Player> roster = getPlayers();
 
             if (mapWorld == null) {
                 try {
                     mapWorld = loadMapWorld(mapWorldName);
                 } catch (IllegalStateException exception) {
-                    plugin.getLogger().severe(
+                    plugin.getLogger().log(
+                            Level.SEVERE,
                             "Could not reload Containment map world " +
-                                    mapWorldName +
-                                    ": " +
-                                    exception.getMessage());
+                                    mapWorldName,
+                            exception);
                     host.sendMessage(
                             Component.text(
                                     "Containment could not start because its map world is unavailable.",
@@ -2560,11 +2706,12 @@ public final class ContainmentLobbyType extends LobbyType {
                 map.copyTo(mapWorld);
                 mapCopied = true;
             } catch (IllegalStateException exception) {
-                plugin.getLogger().severe(
+                plugin.getLogger().log(
+                        Level.SEVERE,
                         "Could not load Containment map " +
-                                map.id() +
-                                ": " +
-                                exception.getMessage());
+                                map.id(),
+                        exception);
+                clearCopiedMap();
                 host.sendMessage(
                         Component.text(
                                 "Containment could not start because its map is unavailable.",
@@ -3026,6 +3173,7 @@ public final class ContainmentLobbyType extends LobbyType {
                         LeatherArmorMeta meta = (LeatherArmorMeta) piece.getItemMeta();
                         meta.setColor(dye.getColor());
                         meta.setUnbreakable(true);
+                        meta.addEnchant(Enchantment.PROTECTION, 4, true);
                         piece.setItemMeta(meta);
                     }
                 }
@@ -3045,6 +3193,7 @@ public final class ContainmentLobbyType extends LobbyType {
             LeatherArmorMeta meta = (LeatherArmorMeta) item.getItemMeta();
             meta.setColor(dye.getColor());
             meta.setUnbreakable(true);
+            meta.addEnchant(Enchantment.PROTECTION, 4, true);
             item.setItemMeta(meta);
             return item;
         }
@@ -3398,7 +3547,7 @@ public final class ContainmentLobbyType extends LobbyType {
             }
             broadcast(
                     Component.text(
-                            "Suspicious Stew released a blinding green trail!",
+                            "Suspicious Stew is releasing a fatally toxic trail!",
                             NamedTextColor.GREEN));
         }
 
@@ -3412,6 +3561,7 @@ public final class ContainmentLobbyType extends LobbyType {
                     continue;
                 LeatherArmorMeta meta = (LeatherArmorMeta) piece.getItemMeta();
                 meta.setColor(colors.get(colorIndex++ % colors.size()).getColor());
+                meta.addEnchant(Enchantment.PROTECTION, 4, true);
                 piece.setItemMeta(meta);
             }
             player.getInventory().setArmorContents(armor);
@@ -3577,7 +3727,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 for (Player target : alivePlayers()) {
                     if (target.getLocation().distanceSquared(point.location()) <= 0.36 &&
                             !target.getUniqueId().equals(point.ownerId()))
-                        killPlayer(target);
+                        killPlayer(target, Bukkit.getPlayer(point.ownerId()));
                 }
             }
         }
@@ -3611,6 +3761,21 @@ public final class ContainmentLobbyType extends LobbyType {
                             "Elevator arrival: %02d:%02d",
                             seconds / 60,
                             seconds % 60));
+        }
+
+        private void updateVoteBar() {
+            if (voteBar == null)
+                return;
+            int seconds = Math.max(0, (meetingTicksRemaining + 19) / 20);
+            voteBar.setTitle(
+                    String.format("Voting ends in 00:%02d", seconds));
+            voteBar.setProgress(
+                    Math.max(
+                            0,
+                            Math.min(
+                                    1,
+                                    (double) meetingTicksRemaining /
+                                            Math.max(1, voteDurationSeconds * 20))));
         }
 
         private void checkWinConditions() {
@@ -3701,6 +3866,7 @@ public final class ContainmentLobbyType extends LobbyType {
                 ContainmentAlignment winner,
                 boolean announce,
                 String winnerTitle) {
+            cancelStartCountdown();
             if (!started && bodies.isEmpty() && !mapCopied)
                 return;
             boolean shouldRemoveMap = started || mapCopied;
@@ -3732,6 +3898,10 @@ public final class ContainmentLobbyType extends LobbyType {
             if (elevatorBar != null) {
                 elevatorBar.removeAll();
                 elevatorBar = null;
+            }
+            if (voteBar != null) {
+                voteBar.removeAll();
+                voteBar = null;
             }
             for (Body body : bodies.values())
                 body.entity.remove();

@@ -1,14 +1,29 @@
 package com.defspacemine.snapshotpvp.containment;
 
+import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.bukkit.BukkitAdapter;
+import com.sk89q.worldedit.function.mask.BlockStateMask;
+import com.sk89q.worldedit.function.mask.BlockTypeMask;
+import com.sk89q.worldedit.function.mask.Mask;
+import com.sk89q.worldedit.function.mask.MaskIntersection;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.world.block.BlockTypes;
 import java.util.List;
+import java.util.Map;
+import java.util.logging.Level;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.Lightable;
 import org.bukkit.block.data.Powerable;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Player;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -122,6 +137,32 @@ public final class LightsOutTask implements ContainmentTask {
     }
 
     private void triggerBlackout(ContainmentTaskContext context) {
+        try {
+            turnOffMapLamps();
+        } catch (IllegalStateException exception) {
+            SnapshotPvpPlugin.instance.getLogger().log(
+                Level.SEVERE,
+                "Could not turn off containment map lamps for Lights Out",
+                exception
+            );
+            context.fail();
+            return;
+        }
+
+        BossBar blackoutBossBar = Bukkit.createBossBar(
+            "Lights Out!",
+            BarColor.RED,
+            BarStyle.SOLID
+        );
+        for (Player player : mapWorld.getPlayers()) {
+            blackoutBossBar.addPlayer(player);
+        }
+        Bukkit.getScheduler().runTaskLater(
+            SnapshotPvpPlugin.instance,
+            blackoutBossBar::removeAll,
+            BLINDNESS_DURATION_TICKS
+        );
+
         for (ContainmentAlignment alignment : List.of(
             ContainmentAlignment.SCIENTIST,
             ContainmentAlignment.THIRD_PARTY
@@ -141,7 +182,6 @@ public final class LightsOutTask implements ContainmentTask {
             }
         }
 
-        turnOffMapLamps();
         context.complete();
     }
 
@@ -190,22 +230,36 @@ public final class LightsOutTask implements ContainmentTask {
     private void turnOffMapLamps() {
         BlockVector3 min = LaboratoryContainmentMap.WORLD_MIN;
         BlockVector3 max = LaboratoryContainmentMap.WORLD_MAX;
-        for (int x = min.x(); x <= max.x(); x++) {
-            for (int y = min.y(); y <= max.y(); y++) {
-                for (int z = min.z(); z <= max.z(); z++) {
-                    Block block = mapWorld.getBlockAt(x, y, z);
-                    if (
-                        block.getType() != Material.REDSTONE_LAMP ||
-                        !(block.getBlockData() instanceof Lightable lightable) ||
-                        !lightable.isLit()
-                    ) {
-                        continue;
-                    }
-
-                    lightable.setLit(false);
-                    block.setBlockData(lightable, false);
-                }
-            }
+        CuboidRegion region = new CuboidRegion(
+            BukkitAdapter.adapt(mapWorld),
+            min,
+            max
+        );
+        try (
+            EditSession editSession = WorldEdit.getInstance()
+                .newEditSessionBuilder()
+                .world(BukkitAdapter.adapt(mapWorld))
+                .build()
+        ) {
+            Mask redstoneLamps = new BlockTypeMask(
+                editSession,
+                BlockTypes.REDSTONE_LAMP
+            );
+            Mask litBlocks = new BlockStateMask(
+                editSession,
+                Map.of("lit", "true"),
+                true
+            );
+            editSession.replaceBlocks(
+                region,
+                new MaskIntersection(redstoneLamps, litBlocks),
+                BlockTypes.REDSTONE_LAMP.getDefaultState()
+            );
+        } catch (Exception exception) {
+            throw new IllegalStateException(
+                "Could not turn off redstone lamps in the containment map",
+                exception
+            );
         }
     }
 
