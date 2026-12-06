@@ -1,9 +1,11 @@
 package com.defspacemine.snapshotpvp.map;
 
 import com.defspacemine.snapshotpvp.lobby.LobbyType.LobbyInstance;
+import com.defspacemine.snapshotpvp.map.GameMap.SpawnPoint;
 import com.sk89q.worldedit.math.BlockVector3;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 
 public class BobInvasionRemaster extends RegenerativeGameMap {
@@ -69,11 +71,20 @@ public class BobInvasionRemaster extends RegenerativeGameMap {
     }
 
     @Override
-    public Location[] getSpawnPoints() {
-        return new Location[] {
-            new Location(world, 1.5, 37, 40.5), // grass block
-            new Location(world, 0.5, 65, 0.5), // diamond block
-            new Location(world, -12.5, 36, -48.5), // dark oak log
+    public SpawnPoint[] getSpawnPoints() {
+        return new SpawnPoint[] {
+            new SpawnPoint(
+                new Location(world, 1.5, 37, 40.5),
+                Material.GRASS_BLOCK
+            ),
+            new SpawnPoint(
+                new Location(world, 0.5, 65, 0.5),
+                Material.DIAMOND_BLOCK
+            ),
+            new SpawnPoint(
+                new Location(world, -12.5, 36, -48.5),
+                Material.DARK_OAK_LOG
+            ),
         };
     }
 }

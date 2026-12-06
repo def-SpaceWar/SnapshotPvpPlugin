@@ -1,9 +1,11 @@
 package com.defspacemine.snapshotpvp.map;
 
 import com.defspacemine.snapshotpvp.lobby.LobbyType.LobbyInstance;
+import com.defspacemine.snapshotpvp.map.GameMap.SpawnPoint;
 import com.sk89q.worldedit.math.BlockVector3;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 
 public class BobLands extends RegenerativeGameMap {
@@ -65,16 +67,40 @@ public class BobLands extends RegenerativeGameMap {
     }
 
     @Override
-    public Location[] getSpawnPoints() {
-        return new Location[] {
-            new Location(world, -19.5, 65, 41.5), // podzol
-            new Location(world, -34.5, 63, 20.5), // sandstone
-            new Location(world, -48.5, 65, -6.5), // basalt
-            new Location(world, -19.5, 63, -44.5), // crimson nylum
-            new Location(world, 19.5, 64, -50.5), // warped nylum
-            new Location(world, 41.5, 63, -16.5), // soul soil
-            new Location(world, 44.5, 63, 22.5), // moss
-            new Location(world, 18.5, 77, 39.5), // sea lantern
+    public SpawnPoint[] getSpawnPoints() {
+        return new SpawnPoint[] {
+            new SpawnPoint(
+                new Location(world, -19.5, 65, 41.5),
+                Material.PODZOL
+            ),
+            new SpawnPoint(
+                new Location(world, -34.5, 63, 20.5),
+                Material.SANDSTONE
+            ),
+            new SpawnPoint(
+                new Location(world, -48.5, 65, -6.5),
+                Material.BASALT
+            ),
+            new SpawnPoint(
+                new Location(world, -19.5, 63, -44.5),
+                Material.CRIMSON_NYLIUM
+            ),
+            new SpawnPoint(
+                new Location(world, 19.5, 64, -50.5),
+                Material.WARPED_NYLIUM
+            ),
+            new SpawnPoint(
+                new Location(world, 41.5, 63, -16.5),
+                Material.SOUL_SOIL
+            ),
+            new SpawnPoint(
+                new Location(world, 44.5, 63, 22.5),
+                Material.MOSS_BLOCK
+            ),
+            new SpawnPoint(
+                new Location(world, 18.5, 77, 39.5),
+                Material.SEA_LANTERN
+            ),
         };
     }
 }

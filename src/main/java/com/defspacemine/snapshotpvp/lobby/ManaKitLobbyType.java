@@ -11,6 +11,7 @@ import com.defspacemine.snapshotpvp.map.GameMap;
 import com.defspacemine.snapshotpvp.map.GameMapRegistry;
 import com.defspacemine.snapshotpvp.map.GameMapRegistry.GamemodeCompatibility;
 import com.defspacemine.snapshotpvp.map.GameMapRegistry.MapDefinition;
+import com.defspacemine.snapshotpvp.map.GameMap.SpawnPoint;
 import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
 import com.destroystokyo.paper.event.player.PlayerStartSpectatingEntityEvent;
 import java.math.BigInteger;
@@ -40,7 +41,6 @@ import org.bukkit.WorldCreator;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
-import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -792,7 +792,7 @@ public class ManaKitLobbyType extends LobbyType {
                     ManaKitListener.instance.selectRandomKit(player);
                 }
             }
-            Location[] spawnPoints = gameMap.getSpawnPoints();
+            SpawnPoint[] spawnPoints = gameMap.getSpawnPoints();
             int spawnIndex = selectedSpawnPoints.getOrDefault(
                 player.getUniqueId(),
                 -1
@@ -802,7 +802,7 @@ public class ManaKitLobbyType extends LobbyType {
                     spawnPoints.length
                 );
             }
-            Location spawnPoint = spawnPoints[spawnIndex];
+            Location spawnPoint = spawnPoints[spawnIndex].location();
             player.removeScoreboardTag("combat");
             boolean teleported = player.teleport(
                 new Location(
@@ -1504,7 +1504,7 @@ public class ManaKitLobbyType extends LobbyType {
         private void openSpawnSelectionGui(Player player) {
             if (!isInMatchLobby(player) || gameMap == null) return;
 
-            Location[] spawnPoints = gameMap.getSpawnPoints();
+            SpawnPoint[] spawnPoints = gameMap.getSpawnPoints();
             if (spawnPoints.length == 0) {
                 player.sendMessage(ChatColor.RED + "This map has no spawn points.");
                 return;
@@ -1520,14 +1520,10 @@ public class ManaKitLobbyType extends LobbyType {
                 -1
             );
             for (int i = 0; i < spawnPoints.length; i++) {
-                Material icon = spawnPoints[i]
-                    .getBlock()
-                    .getRelative(BlockFace.DOWN)
-                    .getType();
                 gui.setItem(
                     i,
                     lobbyItem(
-                        icon,
+                        spawnPoints[i].icon(),
                         "Spawn Point #" + (i + 1),
                         "spawn:" + i,
                         i == selectedIndex
@@ -1549,7 +1545,7 @@ public class ManaKitLobbyType extends LobbyType {
             } catch (NumberFormatException exception) {
                 return;
             }
-            Location[] spawnPoints = gameMap.getSpawnPoints();
+            SpawnPoint[] spawnPoints = gameMap.getSpawnPoints();
             if (spawnIndex < 0 || spawnIndex >= spawnPoints.length) return;
 
             selectedSpawnPoints.put(player.getUniqueId(), spawnIndex);

@@ -1,6 +1,7 @@
 package com.defspacemine.snapshotpvp.map;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 
@@ -9,6 +10,8 @@ import com.defspacemine.snapshotpvp.lobby.LobbyType.LobbyInstance;
 import com.sk89q.worldedit.math.BlockVector3;
 
 public abstract class GameMap {
+    public record SpawnPoint(Location location, Material icon) {}
+
     protected LobbyInstance lobby;
     protected World world;
     protected World shadowWorld;
@@ -18,7 +21,7 @@ public abstract class GameMap {
     public abstract void onCreate();
     public abstract void onTick();
     public abstract void onDestroy();
-    public abstract Location[] getSpawnPoints();
+    public abstract SpawnPoint[] getSpawnPoints();
 
     public final void setShadowWorld(World shadowWorld) {
         this.shadowWorld = shadowWorld;
