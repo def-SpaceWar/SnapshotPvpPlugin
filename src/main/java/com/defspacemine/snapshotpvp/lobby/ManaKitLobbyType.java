@@ -40,6 +40,7 @@ import org.bukkit.WorldCreator;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -176,6 +177,7 @@ public class ManaKitLobbyType extends LobbyType {
         private final Map<UUID, MapDefinition> mapVotes = new HashMap<>();
         private final Map<UUID, GamemodeDefinition> modeVotes = new HashMap<>();
         private final Map<UUID, Integer> configVotes = new HashMap<>();
+        private final Map<UUID, Integer> selectedSpawnPoints = new HashMap<>();
         private final Map<UUID, Boolean> kitSelectionVotes = new HashMap<>();
         private final Map<UUID, Boolean> teamChangeVotes = new HashMap<>();
         private final Map<UUID, TeamChoice> teamSelections = new HashMap<>();
@@ -436,6 +438,7 @@ public class ManaKitLobbyType extends LobbyType {
             GlobalTablistManager.removeTablistHandler(shadowMap.getName());
             choiceGuis.clear();
             readyPlayers.clear();
+            selectedSpawnPoints.clear();
             List<Player> players = getPlayers();
             if (players != null) {
                 for (Player player : players) {
@@ -477,6 +480,7 @@ public class ManaKitLobbyType extends LobbyType {
             forceNextVote.remove(playerId);
             kitGuiOpened.remove(playerId);
             eliminatedSpectators.remove(playerId);
+            selectedSpawnPoints.remove(playerId);
             lateJoinTeamSelectionAvailable.remove(playerId);
             choiceGuis.remove(playerId);
             restorePlayerTeam(player);
@@ -539,6 +543,7 @@ public class ManaKitLobbyType extends LobbyType {
                     ManaKitListener.instance.selectRandomKit(player);
                 }
                 player.getInventory().clear();
+                player.getInventory().setItem(6, spawnSelectionItem());
                 player.getInventory().setItem(7, teamChangeItem());
                 player.getInventory().setItem(8, kitGuiReopenItem());
                 if (kitSelectionLimited) {
@@ -788,9 +793,16 @@ public class ManaKitLobbyType extends LobbyType {
                 }
             }
             Location[] spawnPoints = gameMap.getSpawnPoints();
-            Location spawnPoint = spawnPoints[
-                ThreadLocalRandom.current().nextInt(spawnPoints.length)
-            ];
+            int spawnIndex = selectedSpawnPoints.getOrDefault(
+                player.getUniqueId(),
+                -1
+            );
+            if (spawnIndex < 0 || spawnIndex >= spawnPoints.length) {
+                spawnIndex = ThreadLocalRandom.current().nextInt(
+                    spawnPoints.length
+                );
+            }
+            Location spawnPoint = spawnPoints[spawnIndex];
             player.removeScoreboardTag("combat");
             boolean teleported = player.teleport(
                 new Location(
@@ -896,6 +908,14 @@ public class ManaKitLobbyType extends LobbyType {
 
         private ItemStack teamChangeItem() {
             return lobbyItem(Material.WHITE_BANNER, "Change team", "team_gui");
+        }
+
+        private ItemStack spawnSelectionItem() {
+            return lobbyItem(
+                Material.COMPASS,
+                "Choose spawn point",
+                "spawn_gui"
+            );
         }
 
         private void openKitSelectionGui(Player player) {
@@ -1060,6 +1080,7 @@ public class ManaKitLobbyType extends LobbyType {
             }
             destroyMatch();
             matchPlayers.clear();
+            selectedSpawnPoints.clear();
             pendingJoiners.clear();
             earlyEndVotes.clear();
             kitGuiOpened.clear();
@@ -1480,6 +1501,66 @@ public class ManaKitLobbyType extends LobbyType {
             player.openInventory(gui);
         }
 
+        private void openSpawnSelectionGui(Player player) {
+            if (!isInMatchLobby(player) || gameMap == null) return;
+
+            Location[] spawnPoints = gameMap.getSpawnPoints();
+            if (spawnPoints.length == 0) {
+                player.sendMessage(ChatColor.RED + "This map has no spawn points.");
+                return;
+            }
+
+            Inventory gui = Bukkit.createInventory(
+                null,
+                Math.max(9, ((spawnPoints.length + 8) / 9) * 9),
+                "Choose spawn point"
+            );
+            int selectedIndex = selectedSpawnPoints.getOrDefault(
+                player.getUniqueId(),
+                -1
+            );
+            for (int i = 0; i < spawnPoints.length; i++) {
+                Material icon = spawnPoints[i]
+                    .getBlock()
+                    .getRelative(BlockFace.DOWN)
+                    .getType();
+                gui.setItem(
+                    i,
+                    lobbyItem(
+                        icon,
+                        "Spawn Point #" + (i + 1),
+                        "spawn:" + i,
+                        i == selectedIndex
+                    )
+                );
+            }
+            choiceGuis.put(player.getUniqueId(), gui);
+            player.openInventory(gui);
+        }
+
+        private void selectSpawnPoint(Player player, String action) {
+            if (!isInMatchLobby(player) || gameMap == null) return;
+
+            int spawnIndex;
+            try {
+                spawnIndex = Integer.parseInt(
+                    action.substring("spawn:".length())
+                );
+            } catch (NumberFormatException exception) {
+                return;
+            }
+            Location[] spawnPoints = gameMap.getSpawnPoints();
+            if (spawnIndex < 0 || spawnIndex >= spawnPoints.length) return;
+
+            selectedSpawnPoints.put(player.getUniqueId(), spawnIndex);
+            player.sendMessage(
+                ChatColor.GREEN +
+                    "You will spawn at Spawn Point #" +
+                    (spawnIndex + 1) +
+                    " next time."
+            );
+        }
+
         private void clearLobbyItems(Player player) {
             for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
                 if (isLobbyItem(player.getInventory().getItem(slot))) {
@@ -1568,7 +1649,10 @@ public class ManaKitLobbyType extends LobbyType {
                       case "ready" -> "Click to ready up or cancel readiness.";
                       case "kit_gui" -> "Click, right-click, or drop to open kit selection.";
                       case "team_gui" -> "Click, right-click, or drop to change teams.";
-                      default -> "Click or right-click to vote.";
+                      case "spawn_gui" -> "Click, right-click, or drop to choose a spawn point.";
+                      default -> action.startsWith("spawn:")
+                          ? "Click to choose this spawn point."
+                          : "Click or right-click to vote.";
                   };
             meta.setLore(
                 List.of((selected ? ChatColor.GREEN : ChatColor.GRAY) + lore)
@@ -1684,7 +1768,8 @@ public class ManaKitLobbyType extends LobbyType {
             if (
                 action.equals("reopen") ||
                 action.equals("kit_gui") ||
-                action.equals("team_gui")
+                action.equals("team_gui") ||
+                action.equals("spawn_gui")
             ) {
                 handleLobbyItem(player, action);
             }
@@ -1807,6 +1892,14 @@ public class ManaKitLobbyType extends LobbyType {
             }
             if (action.equals("team_gui")) {
                 openTeamSelectionGui(player);
+                return;
+            }
+            if (action.equals("spawn_gui")) {
+                openSpawnSelectionGui(player);
+                return;
+            }
+            if (action.startsWith("spawn:")) {
+                selectSpawnPoint(player, action);
                 return;
             }
             if (action.equals("force")) {
@@ -2053,12 +2146,20 @@ public class ManaKitLobbyType extends LobbyType {
                         cancel();
                         return;
                     }
+                    if (
+                        lobbyState != LobbyState.IN_GAME ||
+                        !matchPlayers.contains(p.getUniqueId())
+                    ) {
+                        cancel();
+                        return;
+                    }
                     if (!p.teleport(new Location(world, 0.5, 65, 0.5))) {
                         return;
                     }
                     p.getInventory().clear();
                     p.clearActivePotionEffects();
                     p.removeScoreboardTag("fighting");
+                    p.getInventory().setItem(6, spawnSelectionItem());
                     p.getInventory().setItem(7, teamChangeItem());
                     p.getInventory().setItem(8, kitGuiReopenItem());
                     // p.sendMessage(

@@ -67,14 +67,14 @@ public class BobLands extends RegenerativeGameMap {
     @Override
     public Location[] getSpawnPoints() {
         return new Location[] {
-            new Location(world, -19.5, 65, 41.5),
-            new Location(world, -34.5, 63, 20.5),
-            new Location(world, -48.5, 65, -6.5),
-            new Location(world, -19.5, 63, -44.5),
-            new Location(world, 19.5, 64, -50.5),
-            new Location(world, 41.5, 63, -16.5),
-            new Location(world, 44.5, 63, 22.5),
-            new Location(world, 18.5, 77, 39.5),
+            new Location(world, -19.5, 65, 41.5), // podzol
+            new Location(world, -34.5, 63, 20.5), // sandstone
+            new Location(world, -48.5, 65, -6.5), // basalt
+            new Location(world, -19.5, 63, -44.5), // crimson nylum
+            new Location(world, 19.5, 64, -50.5), // warped nylum
+            new Location(world, 41.5, 63, -16.5), // soul soil
+            new Location(world, 44.5, 63, 22.5), // moss
+            new Location(world, 18.5, 77, 39.5), // sea lantern
         };
     }
 }

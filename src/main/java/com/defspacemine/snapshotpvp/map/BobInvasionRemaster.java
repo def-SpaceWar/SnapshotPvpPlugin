@@ -71,9 +71,9 @@ public class BobInvasionRemaster extends RegenerativeGameMap {
     @Override
     public Location[] getSpawnPoints() {
         return new Location[] {
-            new Location(world, 1.5, 37, 40.5),
-            new Location(world, 0.5, 65, 0.5),
-            new Location(world, -12.5, 36, -48.5),
+            new Location(world, 1.5, 37, 40.5), // grass block
+            new Location(world, 0.5, 65, 0.5), // diamond block
+            new Location(world, -12.5, 36, -48.5), // dark oak log
         };
     }
 }
