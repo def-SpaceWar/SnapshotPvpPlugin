@@ -74,17 +74,17 @@ public class BobInvasionRemaster extends RegenerativeGameMap {
     public SpawnPoint[] getSpawnPoints() {
         return new SpawnPoint[] {
             new SpawnPoint(
-                "Spawn Point #1",
+                "Forest",
                 new Location(world, 1.5, 37, 40.5),
                 Material.GRASS_BLOCK
             ),
             new SpawnPoint(
-                "Spawn Point #2",
+                "Dynasty",
                 new Location(world, 0.5, 65, 0.5),
                 Material.DIAMOND_BLOCK
             ),
             new SpawnPoint(
-                "Spawn Point #3",
+                "Dark Forest",
                 new Location(world, -12.5, 36, -48.5),
                 Material.DARK_OAK_LOG
             ),

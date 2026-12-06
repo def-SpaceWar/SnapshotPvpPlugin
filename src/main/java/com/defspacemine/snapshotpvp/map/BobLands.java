@@ -70,42 +70,42 @@ public class BobLands extends RegenerativeGameMap {
     public SpawnPoint[] getSpawnPoints() {
         return new SpawnPoint[] {
             new SpawnPoint(
-                "Spawn Point #1",
+                "Taiga",
                 new Location(world, -19.5, 65, 41.5),
                 Material.PODZOL
             ),
             new SpawnPoint(
-                "Spawn Point #2",
+                "Desert",
                 new Location(world, -34.5, 63, 20.5),
                 Material.SANDSTONE
             ),
             new SpawnPoint(
-                "Spawn Point #3",
+                "Basalt Deltas",
                 new Location(world, -48.5, 65, -6.5),
                 Material.BASALT
             ),
             new SpawnPoint(
-                "Spawn Point #4",
+                "Crimson Forest",
                 new Location(world, -19.5, 63, -44.5),
                 Material.CRIMSON_NYLIUM
             ),
             new SpawnPoint(
-                "Spawn Point #5",
+                "Blue Takis",
                 new Location(world, 19.5, 64, -50.5),
                 Material.WARPED_NYLIUM
             ),
             new SpawnPoint(
-                "Spawn Point #6",
+                "Soul Sand Valley",
                 new Location(world, 41.5, 63, -16.5),
                 Material.SOUL_SOIL
             ),
             new SpawnPoint(
-                "Spawn Point #7",
+                "Moss",
                 new Location(world, 44.5, 63, 22.5),
                 Material.MOSS_BLOCK
             ),
             new SpawnPoint(
-                "Spawn Point #8",
+                "Lonely Island",
                 new Location(world, 18.5, 77, 39.5),
                 Material.SEA_LANTERN
             ),

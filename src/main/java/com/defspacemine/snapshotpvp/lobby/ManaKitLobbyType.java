@@ -1549,11 +1549,12 @@ public class ManaKitLobbyType extends LobbyType {
             if (spawnIndex < 0 || spawnIndex >= spawnPoints.length) return;
 
             selectedSpawnPoints.put(player.getUniqueId(), spawnIndex);
+            spawnPlayer(player);
             player.sendMessage(
                 ChatColor.GREEN +
-                    "You will spawn at " +
+                    "Spawning at " +
                     spawnPoints[spawnIndex].name() +
-                    " next time."
+                    "."
             );
         }
 
