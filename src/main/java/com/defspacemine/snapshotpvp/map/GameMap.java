@@ -10,7 +10,7 @@ import com.defspacemine.snapshotpvp.lobby.LobbyType.LobbyInstance;
 import com.sk89q.worldedit.math.BlockVector3;
 
 public abstract class GameMap {
-    public record SpawnPoint(Location location, Material icon) {}
+    public record SpawnPoint(String name, Location location, Material icon) {}
 
     protected LobbyInstance lobby;
     protected World world;

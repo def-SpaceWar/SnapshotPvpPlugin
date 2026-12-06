@@ -1524,7 +1524,7 @@ public class ManaKitLobbyType extends LobbyType {
                     i,
                     lobbyItem(
                         spawnPoints[i].icon(),
-                        "Spawn Point #" + (i + 1),
+                        spawnPoints[i].name(),
                         "spawn:" + i,
                         i == selectedIndex
                     )
@@ -1551,8 +1551,8 @@ public class ManaKitLobbyType extends LobbyType {
             selectedSpawnPoints.put(player.getUniqueId(), spawnIndex);
             player.sendMessage(
                 ChatColor.GREEN +
-                    "You will spawn at Spawn Point #" +
-                    (spawnIndex + 1) +
+                    "You will spawn at " +
+                    spawnPoints[spawnIndex].name() +
                     " next time."
             );
         }
