@@ -61,6 +61,11 @@ public class Engineer extends ManaKit {
     final NamespacedKey teleA_UUID = ManaKitListener.MANA_KIT_DATASTR0;
     final NamespacedKey teleB_UUID = ManaKitListener.MANA_KIT_DATASTR1;
     final NamespacedKey teleToggleKey = ManaKitListener.MANA_KIT_DATABOOL0;
+    private static final long OWNER_TELEPORT_DELAY_MILLIS = 3_000L;
+    private final NamespacedKey teleporterPlacementTimeKey = new NamespacedKey(
+        "defspacemine",
+        "engineer_teleporter_placed_at"
+    );
 
     private ItemStack trident;
     private final ItemStack droid;
@@ -354,6 +359,10 @@ public class Engineer extends ManaKit {
 
         for (Player nearby : engineer.getWorld().getPlayers()) {
             if (
+                nearby.equals(engineer) &&
+                isOwnerTeleportDelayActive(engineer)
+            ) continue;
+            if (
                 nearby.equals(engineer) ||
                 SnapshotPvpPlugin.getTeam(engineer).equals(
                     SnapshotPvpPlugin.getTeam(nearby)
@@ -380,6 +389,21 @@ public class Engineer extends ManaKit {
                 }
             }
         }
+    }
+
+    private boolean isOwnerTeleportDelayActive(Player engineer) {
+        long placedAt = engineer
+            .getPersistentDataContainer()
+            .getOrDefault(
+                teleporterPlacementTimeKey,
+                PersistentDataType.LONG,
+                0L
+            );
+        return (
+            placedAt != 0L &&
+            System.currentTimeMillis() - placedAt <
+                OWNER_TELEPORT_DELAY_MILLIS
+        );
     }
 
     private Entity getEntityFromPDC(
@@ -444,6 +468,7 @@ public class Engineer extends ManaKit {
     @Override
     public void resetKit(Player p) {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
+        pdc.remove(teleporterPlacementTimeKey);
         pdc.set(fuelCounter, PersistentDataType.INTEGER, 50);
         pdc.set(botChargeCounter, PersistentDataType.INTEGER, 0);
         pdc.set(tpCooldownCounter, PersistentDataType.INTEGER, 0);
@@ -575,6 +600,11 @@ public class Engineer extends ManaKit {
             targetKey,
             PersistentDataType.STRING,
             node.getUniqueId().toString()
+        );
+        pdc.set(
+            teleporterPlacementTimeKey,
+            PersistentDataType.LONG,
+            System.currentTimeMillis()
         );
         pdc.set(teleToggleKey, PersistentDataType.BOOLEAN, !toggle);
         // pdc.set(tpCooldownCounter, PersistentDataType.INTEGER, 0);

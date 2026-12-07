@@ -280,6 +280,15 @@ public final class ManaKitListener implements Listener {
         registerKit(new Monk());
         registerKit(new TwoTimer());
 
+        // registerKit(new Dante());
+        // registerKit(new IronMan());
+        // registerKit(new CaptainAmerica());
+        // registerKit(new Thor());
+        // registerKit(new Hulk());
+        // registerKit(new BlackWidow());
+        // registerKit(new Hawkeye());
+        // registerKit(new Vision());
+
         manakitGameLoop();
     }
 
@@ -597,6 +606,10 @@ public final class ManaKitListener implements Listener {
         }
 
         Player attacker = victim.getKiller();
+        if (
+            attacker == null &&
+            event.getDamageSource().getCausingEntity() instanceof Player causingPlayer
+        ) attacker = causingPlayer;
 
         Team vTeam = SnapshotPvpPlugin.getTeam(victim);
         if (
@@ -631,6 +644,7 @@ public final class ManaKitListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onFighterDeath(EntityDeathEvent event) {
+        if (event.getEntity() instanceof Player) return;
         if (
             !ManaKit.isPlayerOrFighterTarget(event.getEntity())
         ) return;

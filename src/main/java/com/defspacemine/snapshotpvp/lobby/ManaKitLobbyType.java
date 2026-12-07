@@ -465,6 +465,7 @@ public class ManaKitLobbyType extends LobbyType {
         @Override
         public void onLeaveLobby(Player player) {
             super.onLeaveLobby(player);
+            SnapshotPvpPlugin.setPlayerScore(player, "dummyKillstreak", 0);
             ManaKitListener.clearManaKitData(player);
             UUID playerId = player.getUniqueId();
             matchPlayers.remove(playerId);
@@ -639,6 +640,7 @@ public class ManaKitLobbyType extends LobbyType {
             player.setSpectatorTarget(null);
             player.removeScoreboardTag("fighting");
             player.removeScoreboardTag("combat");
+            SnapshotPvpPlugin.setPlayerScore(player, "dummyKillstreak", 0);
             player
                 .getPersistentDataContainer()
                 .remove(ManaKitListener.MANA_KIT);
@@ -1076,6 +1078,11 @@ public class ManaKitLobbyType extends LobbyType {
                 player.clearActivePotionEffects();
                 player.removeScoreboardTag("fighting");
                 player.removeScoreboardTag("combat");
+                SnapshotPvpPlugin.setPlayerScore(
+                    player,
+                    "dummyKillstreak",
+                    0
+                );
                 restorePlayerTeam(player);
             }
             destroyMatch();
