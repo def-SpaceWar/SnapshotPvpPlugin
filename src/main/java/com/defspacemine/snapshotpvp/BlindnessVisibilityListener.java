@@ -53,6 +53,7 @@ public final class BlindnessVisibilityListener implements Listener {
         if (viewer.equals(entity)) return false;
         if (
             viewer.hasPotionEffect(PotionEffectType.BLINDNESS) &&
+            !entity.isGlowing() &&
             (!viewer.getWorld().equals(entity.getWorld()) ||
                 viewer.getLocation().distanceSquared(entity.getLocation()) >
                     BLINDNESS_VIEW_RADIUS_SQUARED)
@@ -70,6 +71,7 @@ public final class BlindnessVisibilityListener implements Listener {
         Entity entity = event.getEntity();
         if (shouldHideEntity(viewer, entity)) {
             event.setCancelled(true);
+            viewer.hideEntity(plugin, entity);
             hiddenEntities
                 .computeIfAbsent(viewer.getUniqueId(), unused -> new HashSet<>())
                 .add(entity.getUniqueId());
@@ -166,6 +168,7 @@ public final class BlindnessVisibilityListener implements Listener {
             UUID entityId = entity.getUniqueId();
             boolean hide =
                 (blind &&
+                    !entity.isGlowing() &&
                     viewerLocation.distanceSquared(entity.getLocation()) >
                         BLINDNESS_VIEW_RADIUS_SQUARED) ||
                 (entity instanceof Player target &&

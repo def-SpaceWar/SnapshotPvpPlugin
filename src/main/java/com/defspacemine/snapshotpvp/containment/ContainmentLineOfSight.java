@@ -28,14 +28,14 @@ import org.bukkit.util.Vector;
  * visibility query, including every entity-tracking event. Teleporting a lobby
  * into a map with many entities therefore cost players x entities^2 ray traces
  * and froze the server. Here a viewer's result is computed at most once per
- * {@value #REFRESH_INTERVAL_TICKS} ticks and every query is a set lookup.
+ * tick and every query in that tick is a set lookup.
  *
  * <p>Occlusion is tested by walking the voxel grid and treating occluding
  * blocks as opaque (the same rule as before). Block lookups inside the map are
  * cached for the current tick and shared by all viewers.
  */
 public final class ContainmentLineOfSight {
-    private static final int REFRESH_INTERVAL_TICKS = 2;
+    private static final int REFRESH_INTERVAL_TICKS = 1;
     private static final double HORIZONTAL_FOV_COS = Math.cos(Math.toRadians(65));
     private static final double MAX_PITCH_DIFFERENCE = Math.toRadians(50);
     private static final double THIRD_PERSON_DISTANCE = 4.0;
