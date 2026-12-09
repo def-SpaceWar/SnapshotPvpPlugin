@@ -50,7 +50,7 @@ public class Tactician extends ManaKit {
     private static final int AIRSTRIKE_WARNING_TICKS = 40;
     private static final int AIRSTRIKE_BOMB_COUNT = 12;
     private static final int AIRSTRIKE_FUSE_TICKS = 60;
-    private static final int SULFUR_TNT_FUSE_TICKS = 80;
+    private static final int SULFUR_TNT_FUSE_TICKS = CustomEggListener.TNT_CUBE_FUSE_TICKS;
     private static final double AIRSTRIKE_START_DISTANCE = 4.0;
     private static final double AIRSTRIKE_SPACING = 3.0;
     private static final int GEYSER_TNT_COUNT = 8;
@@ -170,13 +170,15 @@ public class Tactician extends ManaKit {
         int killstreak = SnapshotPvpPlugin.getPlayerScore(
                 player,
                 "dummyKillstreak");
+        int arrowCount = SnapshotPvpPlugin.countInv(player, Material.ARROW);
+        Component arrowStatus = Component.text(
+                arrowCount == 0
+                        ? Integer.toString(ARROW_RESTOCK_TICKS - arrowTicks)
+                        : arrowCount + "/1 arrow",
+                NamedTextColor.WHITE);
         player.sendActionBar(
-                Component.text("Arrow: ", NamedTextColor.GREEN)
-                        .append(
-                                Component.text(
-                                        SnapshotPvpPlugin.countInv(player, Material.ARROW) +
-                                                "/1",
-                                        NamedTextColor.WHITE))
+                Component.text("Arrow & TNT: ", NamedTextColor.GREEN)
+                        .append(arrowStatus)
                         .append(Component.text("  |  ", NamedTextColor.GRAY))
                         .append(Component.text("Airstrike: ", NamedTextColor.GOLD))
                         .append(

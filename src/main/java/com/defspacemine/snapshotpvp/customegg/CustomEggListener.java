@@ -1,26 +1,5 @@
 package com.defspacemine.snapshotpvp.customegg;
 
-import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
-import com.defspacemine.snapshotpvp.WeatherManager;
-import com.defspacemine.snapshotpvp.custommob.EngineerDroid;
-import com.defspacemine.snapshotpvp.custommob.EngineerSentry;
-import com.defspacemine.snapshotpvp.custommob.EngineerUpgradedDroid;
-import com.defspacemine.snapshotpvp.custommob.EngineerUpgradedSentry;
-import com.defspacemine.snapshotpvp.custommob.FITHBomb1;
-import com.defspacemine.snapshotpvp.custommob.FITHBomb2;
-import com.defspacemine.snapshotpvp.custommob.FITHBomb3;
-import com.defspacemine.snapshotpvp.custommob.FITHNuke;
-import com.defspacemine.snapshotpvp.custommob.FighterDummy;
-import com.defspacemine.snapshotpvp.custommob.FighterDummyEasy;
-import com.defspacemine.snapshotpvp.custommob.FighterDummyExpert;
-import com.defspacemine.snapshotpvp.custommob.FighterDummyMaster;
-import com.defspacemine.snapshotpvp.custommob.FighterDummyMedium;
-import com.defspacemine.snapshotpvp.custommob.MercAutoBomb;
-import com.defspacemine.snapshotpvp.custommob.MercGoodShotBhaiya;
-import com.defspacemine.snapshotpvp.custommob.MercLauncher;
-import com.defspacemine.snapshotpvp.manakit.ICBM;
-import com.defspacemine.snapshotpvp.manakit.LightPaladin;
-import io.papermc.paper.event.entity.WardenAngerChangeEvent;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
@@ -28,14 +7,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+
 import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
@@ -58,9 +35,10 @@ import org.bukkit.entity.MagmaCube;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Slime;
+import org.bukkit.entity.SulfurCube;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.entity.TippedArrow;
-import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Warden;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -72,6 +50,7 @@ import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -85,12 +64,41 @@ import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
+import com.defspacemine.snapshotpvp.WeatherManager;
+import com.defspacemine.snapshotpvp.custommob.EngineerDroid;
+import com.defspacemine.snapshotpvp.custommob.EngineerSentry;
+import com.defspacemine.snapshotpvp.custommob.EngineerUpgradedDroid;
+import com.defspacemine.snapshotpvp.custommob.EngineerUpgradedSentry;
+import com.defspacemine.snapshotpvp.custommob.FITHBomb1;
+import com.defspacemine.snapshotpvp.custommob.FITHBomb2;
+import com.defspacemine.snapshotpvp.custommob.FITHBomb3;
+import com.defspacemine.snapshotpvp.custommob.FITHNuke;
+import com.defspacemine.snapshotpvp.custommob.FighterDummy;
+import com.defspacemine.snapshotpvp.custommob.FighterDummyEasy;
+import com.defspacemine.snapshotpvp.custommob.FighterDummyExpert;
+import com.defspacemine.snapshotpvp.custommob.FighterDummyMaster;
+import com.defspacemine.snapshotpvp.custommob.FighterDummyMedium;
+import com.defspacemine.snapshotpvp.custommob.MercAutoBomb;
+import com.defspacemine.snapshotpvp.custommob.MercGoodShotBhaiya;
+import com.defspacemine.snapshotpvp.custommob.MercLauncher;
+import com.defspacemine.snapshotpvp.manakit.ICBM;
+import com.defspacemine.snapshotpvp.manakit.LightPaladin;
+
+import io.papermc.paper.event.entity.WardenAngerChangeEvent;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+
 public class CustomEggListener implements Listener {
 
     public static final NamespacedKey CUSTOM_EGG = new NamespacedKey(
         "defspacemine",
         "custom_egg"
     );
+    /** Fuse length for a sulfur cube carrying TNT, counted from when the cube spawned. */
+    public static final int TNT_CUBE_FUSE_TICKS = 80;
     public static final NamespacedKey OWNER = new NamespacedKey(
         "defspacemine",
         "owner"
@@ -801,6 +809,24 @@ public class CustomEggListener implements Listener {
                             Math.max(
                                 0,
                                 creeper.getMaxFuseTicks() - fuseTicks
+                            ),
+                            activeExplosives
+                        );
+                    }
+
+                    for (SulfurCube cube : world.getEntitiesByClass(
+                        SulfurCube.class
+                    )) {
+                        ItemStack body = cube
+                            .getEquipment()
+                            .getItem(EquipmentSlot.BODY);
+                        if (body.getType() != Material.TNT) continue;
+
+                        updateExplosiveCountdown(
+                            cube,
+                            Math.max(
+                                0,
+                                TNT_CUBE_FUSE_TICKS - cube.getTicksLived()
                             ),
                             activeExplosives
                         );
