@@ -1,0 +1,365 @@
+package com.defspacemine.snapshotpvp.manakit;
+
+import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
+import com.defspacemine.snapshotpvp.customegg.CustomEggListener;
+import java.util.ArrayList;
+import java.util.List;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
+import org.bukkit.Color;
+import org.bukkit.HeightMap;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.SulfurCube;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.util.Vector;
+
+public class Tactician extends ManaKit {
+
+    private static final String SHULKER_WORLD = "goopshotpeshvp";
+    private static final int SHULKER_X = -186;
+    private static final int SHULKER_Y = 13;
+    private static final int SHULKER_Z = -185;
+    private static final int ARROW_RESTOCK_TICKS = 100;
+    private static final int ATTACKS_FOR_AIRSTRIKE = 12;
+    private static final int AIRSTRIKE_WARNING_TICKS = 40;
+    private static final int AIRSTRIKE_BOMB_COUNT = 5;
+    private static final int AIRSTRIKE_FUSE_TICKS = 60;
+    private static final double AIRSTRIKE_START_DISTANCE = 2.0;
+    private static final double AIRSTRIKE_SPACING = 1.5;
+    private static final TextColor TACTICIAN_GREEN = TextColor.color(0x50C878);
+    private static final NamespacedKey arrowRestockCounter = ManaKitListener.MANA_KIT_DATA0;
+    private static final NamespacedKey airstrikeAttackCounter = ManaKitListener.MANA_KIT_DATA1;
+    private static final NamespacedKey tntItemTag = new NamespacedKey(
+            "defspacemine",
+            "tactician_tnt");
+    private static final NamespacedKey airstrikeItemTag = new NamespacedKey(
+            "defspacemine",
+            "tactician_airstrike");
+    private static final Particle.DustOptions AIRSTRIKE_MARKER = new Particle.DustOptions(Color.fromRGB(0x50C878),
+            1.5f);
+
+    private final ItemStack tntItem;
+    private final ItemStack airstrikeItem;
+
+    public Tactician() {
+        super("tactician", "Tactician", "[Utility Bomber]", 0);
+
+        tntItem = createAbilityItem(
+                Material.TNT,
+                "TNT",
+                tntItemTag);
+        airstrikeItem = createAbilityItem(
+                Material.FIREWORK_ROCKET,
+                "Airstrike",
+                airstrikeItemTag);
+    }
+
+    private ItemStack createAbilityItem(
+            Material material,
+            String name,
+            NamespacedKey tag) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Component.text(name, TACTICIAN_GREEN));
+        meta.addEnchant(Enchantment.VANISHING_CURSE, 1, true);
+        meta.getPersistentDataContainer().set(tag, PersistentDataType.BYTE, (byte) 1);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    @Override
+    public ItemStack getIcon() {
+        return getIconFromShulker(SHULKER_X, SHULKER_Y, SHULKER_Z);
+    }
+
+    @Override
+    public void giveKit(Player player) {
+        resetKit(player);
+        ManaKitListener.giveItemsFromShulker(
+                player,
+                SHULKER_WORLD,
+                SHULKER_X,
+                SHULKER_Y,
+                SHULKER_Z);
+        SnapshotPvpPlugin.clearInv(player, Material.ARROW);
+        giveAbilityItem(player, tntItem);
+    }
+
+    @Override
+    public void resetKit(Player player) {
+        PersistentDataContainer pdc = player.getPersistentDataContainer();
+        pdc.set(ManaKitListener.MANA_KIT, PersistentDataType.STRING, id);
+        pdc.set(arrowRestockCounter, PersistentDataType.INTEGER, 0);
+        pdc.set(airstrikeAttackCounter, PersistentDataType.INTEGER, 0);
+    }
+
+    @Override
+    public void onEnterCombat(Player player) {
+        resetKit(player);
+    }
+
+    @Override
+    public void onLeaveCombat(Player player) {
+        SnapshotPvpPlugin.clearInv(player, Material.ARROW);
+        SnapshotPvpPlugin.clearInv(player, tntItem);
+        SnapshotPvpPlugin.clearInv(player, airstrikeItem);
+        resetKit(player);
+    }
+
+    @Override
+    public void onCombatTick(Player player) {
+        PersistentDataContainer pdc = player.getPersistentDataContainer();
+        int arrowTicks = pdc.getOrDefault(
+                arrowRestockCounter,
+                PersistentDataType.INTEGER,
+                0) + 1;
+        if (arrowTicks >= ARROW_RESTOCK_TICKS) {
+            arrowTicks = 0;
+            if (SnapshotPvpPlugin.countInv(player, Material.ARROW) == 0) {
+                giveAbilityItem(player, new ItemStack(Material.ARROW));
+            }
+        }
+        pdc.set(arrowRestockCounter, PersistentDataType.INTEGER, arrowTicks);
+
+        int attackCount = pdc.getOrDefault(
+                airstrikeAttackCounter,
+                PersistentDataType.INTEGER,
+                0);
+        if (attackCount >= ATTACKS_FOR_AIRSTRIKE) {
+            giveAbilityItem(player, airstrikeItem);
+            pdc.set(airstrikeAttackCounter, PersistentDataType.INTEGER, 0);
+            attackCount = 0;
+        }
+
+        int killstreak = SnapshotPvpPlugin.getPlayerScore(
+                player,
+                "dummyKillstreak");
+        player.sendActionBar(
+                Component.text("Arrow: ", TACTICIAN_GREEN)
+                        .append(
+                                Component.text(
+                                        SnapshotPvpPlugin.countInv(player, Material.ARROW) +
+                                                "/1",
+                                        NamedTextColor.WHITE))
+                        .append(Component.text("  |  ", NamedTextColor.GRAY))
+                        .append(Component.text("Airstrike: ", TACTICIAN_GREEN))
+                        .append(
+                                Component.text(
+                                        attackCount + "/" + ATTACKS_FOR_AIRSTRIKE,
+                                        NamedTextColor.WHITE))
+                        .append(Component.text("  |  ", NamedTextColor.GRAY))
+                        .append(Component.text("Killstreak: ", TACTICIAN_GREEN))
+                        .append(Component.text(killstreak + "/3", NamedTextColor.WHITE)));
+
+        if (killstreak >= 1)
+            player.addPotionEffect(
+                    new PotionEffect(PotionEffectType.STRENGTH, 100, 1));
+        if (killstreak >= 2)
+            player.addPotionEffect(
+                    new PotionEffect(PotionEffectType.SPEED, 100, 1));
+        if (killstreak >= 3)
+            player.addPotionEffect(
+                    new PotionEffect(PotionEffectType.HASTE, 100, 0));
+    }
+
+    @Override
+    public void onDamageDealt(
+            Player player,
+            EntityDamageByEntityEvent event) {
+        if (!ManaKit.isPlayerOrFighterTarget(event.getEntity()))
+            return;
+
+        PersistentDataContainer pdc = player.getPersistentDataContainer();
+        int attackCount = pdc.getOrDefault(
+                airstrikeAttackCounter,
+                PersistentDataType.INTEGER,
+                0);
+        pdc.set(
+                airstrikeAttackCounter,
+                PersistentDataType.INTEGER,
+                attackCount + 1);
+    }
+
+    @Override
+    public void onInteract(Player player, PlayerInteractEvent event) {
+        handleInteract(player, event);
+    }
+
+    @Override
+    public void onInteractShadow(Player player, PlayerInteractEvent event) {
+        handleInteract(player, event);
+    }
+
+    private void handleInteract(Player player, PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND ||
+                (event.getAction() != Action.RIGHT_CLICK_AIR &&
+                        event.getAction() != Action.RIGHT_CLICK_BLOCK))
+            return;
+
+        ItemStack item = event.getItem();
+        if (hasItemTag(item, tntItemTag)) {
+            event.setCancelled(true);
+            if (spawnSulfurTnt(player))
+                consumeHeldItem(player);
+        } else if (hasItemTag(item, airstrikeItemTag)) {
+            event.setCancelled(true);
+            consumeHeldItem(player);
+            callAirstrike(player);
+        }
+    }
+
+    private boolean spawnSulfurTnt(Player player) {
+        Vector direction = player.getLocation().getDirection().setY(0);
+        if (direction.lengthSquared() < 0.01) {
+            direction = new Vector(0, 0, 1);
+        } else {
+            direction.normalize();
+        }
+
+        Location spawnLocation = player
+                .getLocation()
+                .add(direction.multiply(1.5))
+                .add(0, 0.2, 0);
+        SulfurCube cube = (SulfurCube) spawnLocation
+                .getWorld()
+                .spawnEntity(spawnLocation, EntityType.SULFUR_CUBE);
+        cube.setInvisible(true);
+        cube.setSilent(true);
+        cube.setAware(false);
+        cube.setWander(false);
+        CustomEggListener.injectOwner(cube, player);
+
+        if (!cube.swallow(new ItemStack(Material.TNT)) ||
+                !cube.canExplode() ||
+                !cube.ignite(true)) {
+            cube.remove();
+            player.sendMessage(
+                    Component.text(
+                            "The Sulfur Cube could not be ignited.",
+                            TACTICIAN_GREEN));
+            return false;
+        }
+
+        playAbilityFeedback(player);
+        return true;
+    }
+
+    private void callAirstrike(Player player) {
+        Vector forward = player.getLocation().getDirection().setY(0);
+        if (forward.lengthSquared() < 0.01) {
+            forward = new Vector(0, 0, 1);
+        } else {
+            forward.normalize();
+        }
+
+        Location origin = player.getLocation();
+        List<Location> landingLocations = new ArrayList<>(
+                AIRSTRIKE_BOMB_COUNT);
+        for (int i = 0; i < AIRSTRIKE_BOMB_COUNT; i++) {
+            Location point = origin
+                    .clone()
+                    .add(
+                            forward
+                                    .clone()
+                                    .multiply(AIRSTRIKE_START_DISTANCE + i * AIRSTRIKE_SPACING));
+            Location landing = point
+                    .getWorld()
+                    .getHighestBlockAt(point, HeightMap.MOTION_BLOCKING)
+                    .getLocation()
+                    .add(0.5, 1, 0.5);
+            landingLocations.add(landing);
+        }
+
+        playAbilityFeedback(player);
+        new BukkitRunnable() {
+            private int ticks;
+
+            @Override
+            public void run() {
+                if (ticks >= AIRSTRIKE_WARNING_TICKS) {
+                    for (Location landing : landingLocations) {
+                        spawnAirstrikeTnt(player, landing);
+                    }
+                    cancel();
+                    return;
+                }
+
+                if (ticks % 5 == 0) {
+                    for (Location landing : landingLocations) {
+                        landing
+                                .getWorld()
+                                .spawnParticle(
+                                        Particle.DUST,
+                                        landing.clone().add(0, 0.1, 0),
+                                        16,
+                                        0.45,
+                                        0,
+                                        0.45,
+                                        0,
+                                        AIRSTRIKE_MARKER);
+                    }
+                }
+                ticks++;
+            }
+        }.runTaskTimer(SnapshotPvpPlugin.instance, 0L, 1L);
+    }
+
+    private void spawnAirstrikeTnt(Player player, Location landing) {
+        Location spawnLocation = landing.clone().add(0, 10, 0);
+        TNTPrimed tnt = (TNTPrimed) spawnLocation
+                .getWorld()
+                .spawnEntity(spawnLocation, EntityType.TNT);
+        tnt.setSource(player);
+        tnt.setFuseTicks(AIRSTRIKE_FUSE_TICKS);
+        tnt.setIsIncendiary(false);
+        CustomEggListener.injectOwner(tnt, player);
+    }
+
+    private void consumeHeldItem(Player player) {
+        PlayerInventory inventory = player.getInventory();
+        ItemStack heldItem = inventory.getItemInMainHand();
+        if (heldItem.getAmount() <= 1) {
+            inventory.setItemInMainHand(null);
+        } else {
+            heldItem.setAmount(heldItem.getAmount() - 1);
+        }
+    }
+
+    private void giveAbilityItem(Player player, ItemStack item) {
+        var leftovers = player.getInventory().addItem(item.clone());
+        leftovers
+                .values()
+                .forEach(leftover -> player.getWorld().dropItemNaturally(
+                        player.getLocation(),
+                        leftover));
+        playItemGainFeedback(player);
+    }
+
+    private boolean hasItemTag(ItemStack item, NamespacedKey tag) {
+        return item != null &&
+                item.hasItemMeta() &&
+                item
+                        .getItemMeta()
+                        .getPersistentDataContainer()
+                        .has(tag, PersistentDataType.BYTE);
+    }
+}

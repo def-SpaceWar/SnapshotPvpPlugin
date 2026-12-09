@@ -23,6 +23,7 @@ import org.bukkit.World;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.Entity;
@@ -78,6 +79,7 @@ public class EnchantmentListener implements Listener {
     public static Enchantment LIFE_STEAL;
     public static Enchantment NON_FATAL_SMASH_CURSE;
     public static Enchantment TARGET_CHAIN;
+    public static Enchantment HOMING;
     public static Enchantment UNSTABLE;
     public static Enchantment FATIGUE_CURSE;
 
@@ -85,6 +87,8 @@ public class EnchantmentListener implements Listener {
 
     private final Map<UUID, Integer> jumpCount = new HashMap<>();
     private final Map<UUID, Boolean> lastJumpInput = new HashMap<>();
+    private final Map<UUID, BukkitTask> homingTasks = new HashMap<>();
+    private static final double HOMING_RANGE_PER_LEVEL = 12.0;
 
     private static final class FatigueState {
 
@@ -144,6 +148,9 @@ public class EnchantmentListener implements Listener {
         );
         TARGET_CHAIN = Registry.ENCHANTMENT.get(
             new NamespacedKey("defspacemine", "target_chain")
+        );
+        HOMING = Registry.ENCHANTMENT.get(
+            new NamespacedKey("defspacemine", "homing")
         );
         UNSTABLE = Registry.ENCHANTMENT.get(
             new NamespacedKey("defspacemine", "unstable")
@@ -533,6 +540,135 @@ public class EnchantmentListener implements Listener {
             );
             return;
         }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onHomingShoot(EntityShootBowEvent event) {
+        if (!(event.getEntity() instanceof LivingEntity shooter)) return;
+        if (!(event.getProjectile() instanceof AbstractArrow arrow)) return;
+
+        startHoming(arrow, event.getBow(), shooter);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onHomingProjectileLaunch(ProjectileLaunchEvent event) {
+        if (!(event.getEntity() instanceof AbstractArrow arrow)) return;
+        if (!(arrow.getShooter() instanceof LivingEntity shooter)) return;
+
+        ItemStack weapon;
+        if (arrow instanceof Arrow regularArrow) {
+            weapon = regularArrow.getWeapon();
+        } else if (arrow instanceof SpectralArrow spectralArrow) {
+            weapon = spectralArrow.getWeapon();
+        } else {
+            return;
+        }
+
+        startHoming(arrow, weapon, shooter);
+    }
+
+    private void startHoming(
+        AbstractArrow arrow,
+        ItemStack weapon,
+        LivingEntity shooter
+    ) {
+        if (
+            HOMING == null ||
+            weapon == null ||
+            (weapon.getType() != Material.BOW &&
+                weapon.getType() != Material.CROSSBOW) ||
+            !weapon.containsEnchantment(HOMING) ||
+            homingTasks.containsKey(arrow.getUniqueId())
+        ) return;
+
+        int homingLevel = weapon.getEnchantmentLevel(HOMING);
+        double homingRange = HOMING_RANGE_PER_LEVEL * homingLevel;
+        UUID arrowId = arrow.getUniqueId();
+        BukkitTask task = new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (arrow.isDead() || !arrow.isValid() || arrow.isOnGround()) {
+                    homingTasks.remove(arrowId);
+                    cancel();
+                    return;
+                }
+
+                LivingEntity target = findHomingTarget(
+                    arrow,
+                    shooter,
+                    homingRange
+                );
+                if (target == null) return;
+
+                Vector direction = target
+                    .getEyeLocation()
+                    .toVector()
+                    .subtract(arrow.getLocation().toVector());
+                if (direction.lengthSquared() < 0.01) return;
+
+                double distance = direction.length();
+                double proximity = 1.0 - Math.min(distance / homingRange, 1.0);
+                double turnStrength = Math.min(
+                    1.0,
+                    0.15 + 0.2 * (homingLevel - 1) + 0.65 * proximity
+                );
+                Vector targetDirection = direction.normalize();
+                Vector velocity = arrow.getVelocity();
+                Vector currentDirection = velocity.lengthSquared() < 0.01
+                    ? targetDirection
+                    : velocity.clone().normalize();
+                Vector steeredDirection = currentDirection
+                    .multiply(1.0 - turnStrength)
+                    .add(targetDirection.multiply(turnStrength));
+                if (steeredDirection.lengthSquared() < 0.01) {
+                    steeredDirection = targetDirection;
+                } else {
+                    steeredDirection.normalize();
+                }
+
+                double speed = Math.max(velocity.length(), 2.0);
+                arrow.setVelocity(steeredDirection.multiply(speed));
+            }
+        }.runTaskTimer(plugin, 1L, 1L);
+        homingTasks.put(arrowId, task);
+    }
+
+    private LivingEntity findHomingTarget(
+        AbstractArrow arrow,
+        LivingEntity shooter,
+        double homingRange
+    ) {
+        LivingEntity closestTarget = null;
+        double closestDistanceSquared = homingRange * homingRange;
+
+        for (Entity nearby : arrow.getNearbyEntities(
+            homingRange,
+            homingRange,
+            homingRange
+        )) {
+            if (
+                !(nearby instanceof LivingEntity target) ||
+                target.isDead() ||
+                shooter.equals(target) ||
+                SnapshotPvpPlugin.isSameTeam(shooter, target)
+            ) continue;
+
+            double distanceSquared = target
+                .getLocation()
+                .distanceSquared(arrow.getLocation());
+            if (distanceSquared < closestDistanceSquared) {
+                closestDistanceSquared = distanceSquared;
+                closestTarget = target;
+            }
+        }
+
+        return closestTarget;
+    }
+
+    @EventHandler
+    public void onHomingProjectileHit(ProjectileHitEvent event) {
+        BukkitTask task = homingTasks.remove(event.getEntity().getUniqueId());
+        if (task != null) task.cancel();
     }
 
     private void spawnBreezeBurst(Player player, int level) {

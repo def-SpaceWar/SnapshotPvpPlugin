@@ -280,6 +280,7 @@ public final class ManaKitListener implements Listener {
         registerKit(new Monk());
         registerKit(new TwoTimer());
         registerKit(new Butcher());
+        registerKit(new Tactician());
 
         // registerKit(new Dante());
         // registerKit(new IronMan());
