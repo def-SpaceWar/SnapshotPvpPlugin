@@ -1,12 +1,9 @@
 package com.defspacemine.snapshotpvp.manakit;
 
-import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
-import com.defspacemine.snapshotpvp.customegg.CustomEggListener;
 import java.util.ArrayList;
 import java.util.List;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextColor;
+import java.util.concurrent.ThreadLocalRandom;
+
 import org.bukkit.Color;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
@@ -20,6 +17,7 @@ import org.bukkit.entity.SulfurCube;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -32,6 +30,13 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
 
+import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
+import com.defspacemine.snapshotpvp.customegg.CustomEggListener;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
+
 public class Tactician extends ManaKit {
 
     private static final String SHULKER_WORLD = "goopshotpeshvp";
@@ -41,10 +46,14 @@ public class Tactician extends ManaKit {
     private static final int ARROW_RESTOCK_TICKS = 100;
     private static final int ATTACKS_FOR_AIRSTRIKE = 12;
     private static final int AIRSTRIKE_WARNING_TICKS = 40;
-    private static final int AIRSTRIKE_BOMB_COUNT = 5;
+    private static final int AIRSTRIKE_BOMB_COUNT = 12;
     private static final int AIRSTRIKE_FUSE_TICKS = 60;
-    private static final double AIRSTRIKE_START_DISTANCE = 2.0;
-    private static final double AIRSTRIKE_SPACING = 1.5;
+    private static final int SULFUR_TNT_FUSE_TICKS = 80;
+    private static final double AIRSTRIKE_START_DISTANCE = 4.0;
+    private static final double AIRSTRIKE_SPACING = 3.0;
+    private static final int GEYSER_TNT_COUNT = 8;
+    private static final int GEYSER_FUSE_MIN_TICKS = 30;
+    private static final int GEYSER_FUSE_MAX_TICKS = 50;
     private static final TextColor TACTICIAN_GREEN = TextColor.color(0x50C878);
     private static final NamespacedKey arrowRestockCounter = ManaKitListener.MANA_KIT_DATA0;
     private static final NamespacedKey airstrikeAttackCounter = ManaKitListener.MANA_KIT_DATA1;
@@ -154,20 +163,20 @@ public class Tactician extends ManaKit {
                 player,
                 "dummyKillstreak");
         player.sendActionBar(
-                Component.text("Arrow: ", TACTICIAN_GREEN)
+                Component.text("Arrow: ", NamedTextColor.GREEN)
                         .append(
                                 Component.text(
                                         SnapshotPvpPlugin.countInv(player, Material.ARROW) +
                                                 "/1",
                                         NamedTextColor.WHITE))
                         .append(Component.text("  |  ", NamedTextColor.GRAY))
-                        .append(Component.text("Airstrike: ", TACTICIAN_GREEN))
+                        .append(Component.text("Airstrike: ", NamedTextColor.GOLD))
                         .append(
                                 Component.text(
                                         attackCount + "/" + ATTACKS_FOR_AIRSTRIKE,
                                         NamedTextColor.WHITE))
                         .append(Component.text("  |  ", NamedTextColor.GRAY))
-                        .append(Component.text("Killstreak: ", TACTICIAN_GREEN))
+                        .append(Component.text("Killstreak: ", NamedTextColor.RED))
                         .append(Component.text(killstreak + "/3", NamedTextColor.WHITE)));
 
         if (killstreak >= 1)
@@ -197,6 +206,46 @@ public class Tactician extends ManaKit {
                 airstrikeAttackCounter,
                 PersistentDataType.INTEGER,
                 attackCount + 1);
+    }
+
+    @Override
+    public void onKill(Player player, EntityDeathEvent event) {
+        if (!ManaKit.isPlayerOrFighterTarget(event.getEntity()))
+            return;
+
+        Location origin = event.getEntity().getLocation().add(0, 0.5, 0);
+
+        new BukkitRunnable() {
+            private int spawned;
+
+            @Override
+            public void run() {
+                if (spawned >= GEYSER_TNT_COUNT || !player.isOnline()) {
+                    cancel();
+                    return;
+                }
+                spawnGeyserTnt(player, origin);
+                spawned++;
+            }
+        }.runTaskTimer(SnapshotPvpPlugin.instance, 0L, 2L);
+    }
+
+    private void spawnGeyserTnt(Player player, Location origin) {
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        TNTPrimed tnt = (TNTPrimed) origin
+                .getWorld()
+                .spawnEntity(origin, EntityType.TNT);
+        tnt.setSource(player);
+        tnt.setFuseTicks(rng.nextInt(
+                GEYSER_FUSE_MIN_TICKS,
+                GEYSER_FUSE_MAX_TICKS + 1));
+        tnt.setIsIncendiary(false);
+        tnt.setVelocity(new Vector(
+                rng.nextDouble(-0.15, 0.15),
+                rng.nextDouble(0.7, 1.1),
+                rng.nextDouble(-0.15, 0.15)));
+        CustomEggListener.injectOwner(tnt, player);
+        origin.getWorld().spawnParticle(Particle.EXPLOSION, origin, 1);
     }
 
     @Override
@@ -248,16 +297,29 @@ public class Tactician extends ManaKit {
         cube.setWander(false);
         CustomEggListener.injectOwner(cube, player);
 
-        if (!cube.swallow(new ItemStack(Material.TNT)) ||
-                !cube.canExplode() ||
-                !cube.ignite(true)) {
-            cube.remove();
-            player.sendMessage(
-                    Component.text(
-                            "The Sulfur Cube could not be ignited.",
-                            TACTICIAN_GREEN));
-            return false;
+        TNTPrimed tnt = (TNTPrimed) spawnLocation
+            .getWorld()
+            .spawnEntity(spawnLocation, EntityType.TNT);
+        tnt.setSource(player);
+        tnt.setFuseTicks(SULFUR_TNT_FUSE_TICKS);
+        tnt.setIsIncendiary(false);
+        CustomEggListener.injectOwner(tnt, player);
+
+        if (!cube.addPassenger(tnt)) {
+            cube
+                .getEquipment()
+                .setItem(EquipmentSlot.BODY, new ItemStack(Material.TNT));
         }
+
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (cube.isValid()) cube.remove();
+            }
+        }.runTaskLater(
+            SnapshotPvpPlugin.instance,
+            SULFUR_TNT_FUSE_TICKS + 1L
+        );
 
         playAbilityFeedback(player);
         return true;

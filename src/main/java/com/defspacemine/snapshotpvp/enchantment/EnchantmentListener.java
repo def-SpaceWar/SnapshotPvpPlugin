@@ -610,7 +610,7 @@ public class EnchantmentListener implements Listener {
                 double proximity = 1.0 - Math.min(distance / homingRange, 1.0);
                 double turnStrength = Math.min(
                     1.0,
-                    0.15 + 0.2 * (homingLevel - 1) + 0.65 * proximity
+                    0.05 + 0.05 * (homingLevel - 1) + 0.2 * proximity
                 );
                 Vector targetDirection = direction.normalize();
                 Vector velocity = arrow.getVelocity();
@@ -639,6 +639,8 @@ public class EnchantmentListener implements Listener {
         double homingRange
     ) {
         LivingEntity closestTarget = null;
+        Team shooterTeam = SnapshotPvpPlugin.getTeamG(shooter);
+        if (shooterTeam == null) return null;
         double closestDistanceSquared = homingRange * homingRange;
 
         for (Entity nearby : arrow.getNearbyEntities(
@@ -649,9 +651,11 @@ public class EnchantmentListener implements Listener {
             if (
                 !(nearby instanceof LivingEntity target) ||
                 target.isDead() ||
-                shooter.equals(target) ||
-                SnapshotPvpPlugin.isSameTeam(shooter, target)
+                shooter.equals(target)
             ) continue;
+
+            Team targetTeam = SnapshotPvpPlugin.getTeamG(target);
+            if (targetTeam == null || shooterTeam.equals(targetTeam)) continue;
 
             double distanceSquared = target
                 .getLocation()
