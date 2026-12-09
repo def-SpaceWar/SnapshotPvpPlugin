@@ -182,15 +182,6 @@ public class Butcher extends ManaKit {
         applyButcherDamage(player, event);
     }
 
-    @Override
-    public void onDamageDealtShadow(
-        Player player,
-        EntityDamageByEntityEvent event
-    ) {
-        chargeSliceAndDice(player, event);
-        applyButcherDamage(player, event);
-    }
-
     private void chargeSliceAndDice(
         Player player,
         EntityDamageByEntityEvent event
@@ -243,7 +234,7 @@ public class Butcher extends ManaKit {
             event.setDamage(event.getDamage() * damageMultiplier);
         }
 
-        int absorptionLevel = (int) (event.getFinalDamage() / 4.0);
+        int absorptionLevel = (int) (event.getDamage() / 4.0);
         if (absorptionLevel > 0) {
             player.addPotionEffect(
                 new PotionEffect(
@@ -260,11 +251,6 @@ public class Butcher extends ManaKit {
         activateStreakBonusEveryTwoKills(player);
     }
 
-    @Override
-    public void onKillShadow(Player player, EntityDeathEvent event) {
-        onKill(player, event);
-    }
-
     private void activateStreakBonusEveryTwoKills(Player player) {
         int killstreak = SnapshotPvpPlugin.getPlayerScore(
             player,
@@ -277,11 +263,6 @@ public class Butcher extends ManaKit {
 
     @Override
     public void onInteract(Player player, PlayerInteractEvent event) {
-        activateUnderpowered(player, event);
-    }
-
-    @Override
-    public void onInteractShadow(Player player, PlayerInteractEvent event) {
         activateUnderpowered(player, event);
     }
 
