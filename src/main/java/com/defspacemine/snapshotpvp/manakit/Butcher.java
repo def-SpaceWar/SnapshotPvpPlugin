@@ -149,7 +149,7 @@ public class Butcher extends ManaKit {
             "dummyKillstreak"
         );
         String underpoweredStatus = ticksRemaining > 0
-            ? "Underpowered: " + ticksRemaining + " ticks"
+            ? "Underpowered: " + ChatColor.AQUA + ticksRemaining
             : "Underpowered: " + ChatColor.WHITE + (killstreak % 2) + "/2";
         player.sendActionBar(
             ChatColor.GOLD +
