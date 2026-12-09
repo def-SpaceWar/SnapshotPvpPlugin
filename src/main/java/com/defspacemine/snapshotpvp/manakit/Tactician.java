@@ -36,6 +36,7 @@ import com.defspacemine.snapshotpvp.customegg.CustomEggListener;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 
 public class Tactician extends ManaKit {
 
@@ -74,7 +75,7 @@ public class Tactician extends ManaKit {
 
         tntItem = createAbilityItem(
                 Material.TNT,
-                "TNT",
+                "Tactical TNT",
                 tntItemTag);
         airstrikeItem = createAbilityItem(
                 Material.FIREWORK_ROCKET,
@@ -88,7 +89,9 @@ public class Tactician extends ManaKit {
             NamespacedKey tag) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Component.text(name, TACTICIAN_GREEN));
+        meta.displayName(
+                Component.text(name, TACTICIAN_GREEN)
+                        .decoration(TextDecoration.ITALIC, false));
         meta.addEnchant(Enchantment.VANISHING_CURSE, 1, true);
         meta.getPersistentDataContainer().set(tag, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
@@ -144,7 +147,7 @@ public class Tactician extends ManaKit {
         if (arrowTicks >= ARROW_RESTOCK_TICKS) {
             arrowTicks = 0;
             if (SnapshotPvpPlugin.countInv(player, Material.ARROW) == 0) {
-                giveAbilityItem(player, new ItemStack(Material.ARROW));
+                giveAbilityItems(player, new ItemStack(Material.ARROW), tntItem);
             }
         }
         pdc.set(arrowRestockCounter, PersistentDataType.INTEGER, arrowTicks);
@@ -293,8 +296,11 @@ public class Tactician extends ManaKit {
                 .spawnEntity(spawnLocation, EntityType.SULFUR_CUBE);
         cube.setInvisible(true);
         cube.setSilent(true);
-        cube.setAware(false);
+        // Not calling setAware(false): unaware mobs skip physics/knockback,
+        // which left the cube (and its TNT) floating and unhittable.
         cube.setWander(false);
+        cube.setInvulnerable(false);
+        cube.setCollidable(true);
         CustomEggListener.injectOwner(cube, player);
 
         TNTPrimed tnt = (TNTPrimed) spawnLocation
@@ -407,12 +413,18 @@ public class Tactician extends ManaKit {
     }
 
     private void giveAbilityItem(Player player, ItemStack item) {
-        var leftovers = player.getInventory().addItem(item.clone());
-        leftovers
-                .values()
-                .forEach(leftover -> player.getWorld().dropItemNaturally(
-                        player.getLocation(),
-                        leftover));
+        giveAbilityItems(player, item);
+    }
+
+    private void giveAbilityItems(Player player, ItemStack... items) {
+        for (ItemStack item : items) {
+            var leftovers = player.getInventory().addItem(item.clone());
+            leftovers
+                    .values()
+                    .forEach(leftover -> player.getWorld().dropItemNaturally(
+                            player.getLocation(),
+                            leftover));
+        }
         playItemGainFeedback(player);
     }
 
