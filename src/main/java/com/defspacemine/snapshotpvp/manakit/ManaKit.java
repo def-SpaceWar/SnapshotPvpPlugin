@@ -382,7 +382,8 @@ public abstract class ManaKit {
                 "incendiary",
                 "hellbound_ronin",
                 "headless_horseman",
-                "butcher" -> Color.fromRGB(0xFF7D23);
+                "butcher",
+                "ground_zero" -> Color.fromRGB(0xFF5A24);
             case "tactician" -> Color.fromRGB(0x50C878);
             case
                 "mercenary",

@@ -304,6 +304,8 @@ public class Tactician extends ManaKit {
         // cube's last position when the fuse runs out.
         cube.getEquipment().setItem(EquipmentSlot.BODY, new ItemStack(Material.TNT));
         cube.getEquipment().setDropChance(EquipmentSlot.BODY, 0f);
+        SnapshotPvpPlugin.addToTeam(player, cube);
+        cube.setGlowing(true);
 
         spawnLocation.getWorld().playSound(
                 spawnLocation,

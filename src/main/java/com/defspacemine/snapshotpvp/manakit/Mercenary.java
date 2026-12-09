@@ -38,7 +38,7 @@ public class Mercenary extends ManaKit {
     public static final int AUTO_BOMB_RADIUS = 3;
     public static final float AUTO_BOMB_DAMAGE_MULTIPLIER = .5f;
     public static final int GOOD_SHOT_BHAIYA_RADIUS = -64;
-    public static final float GSB_DAMAGE_MULTIPLIER = .1f;
+    public static final float GSB_DAMAGE_MULTIPLIER = .05f;
 
     final int mercRestock = 300; // bomb restock every 15 seconds, they auto reset
     final NamespacedKey mercRestockCounter = ManaKitListener.MANA_KIT_DATA0;

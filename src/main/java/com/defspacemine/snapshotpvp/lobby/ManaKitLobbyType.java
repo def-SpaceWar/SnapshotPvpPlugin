@@ -755,12 +755,33 @@ public class ManaKitLobbyType extends LobbyType {
 
         private void spawnPlayer(Player player, World targetWorld) {
             if (gameMap == null) return;
+            SpawnPoint[] spawnPoints = gameMap.getSpawnPoints();
+            int spawnIndex = selectedSpawnPoints.getOrDefault(
+                player.getUniqueId(),
+                -1
+            );
+            if (spawnIndex < 0 || spawnIndex >= spawnPoints.length) {
+                spawnIndex = ThreadLocalRandom.current().nextInt(
+                    spawnPoints.length
+                );
+            }
+            Location spawnPoint = spawnPoints[spawnIndex].location();
+            Location destination = new Location(
+                targetWorld,
+                spawnPoint.getX(),
+                spawnPoint.getY(),
+                spawnPoint.getZ(),
+                spawnPoint.getYaw(),
+                spawnPoint.getPitch()
+            );
             if (
                 gamemode instanceof KitRotation rotation &&
                 rotation.isEliminated(player)
             ) {
                 boolean newlyEliminated =
                     player.getGameMode() != GameMode.SPECTATOR;
+                player.setGameMode(GameMode.SPECTATOR);
+                player.setSpectatorTarget(null);
                 eliminatedSpectators.add(player.getUniqueId());
                 player.removeScoreboardTag("fighting");
                 player.removeScoreboardTag("combat");
@@ -768,14 +789,23 @@ public class ManaKitLobbyType extends LobbyType {
                 player
                     .getPersistentDataContainer()
                     .remove(ManaKitListener.MANA_KIT);
-                player.setGameMode(GameMode.SPECTATOR);
-                player.setSpectatorTarget(null);
                 if (newlyEliminated) {
                     player.sendMessage(
                         ChatColor.YELLOW +
                             "You are out of lives and now spectating."
                     );
                 }
+                if (!player.teleport(destination)) {
+                    SnapshotPvpPlugin.instance
+                        .getLogger()
+                        .warning(
+                            "Failed to teleport eliminated player " +
+                                player.getName() +
+                                " to the combat map."
+                        );
+                    return;
+                }
+                player.closeInventory();
                 return;
             }
 
@@ -794,28 +824,8 @@ public class ManaKitLobbyType extends LobbyType {
                     ManaKitListener.instance.selectRandomKit(player);
                 }
             }
-            SpawnPoint[] spawnPoints = gameMap.getSpawnPoints();
-            int spawnIndex = selectedSpawnPoints.getOrDefault(
-                player.getUniqueId(),
-                -1
-            );
-            if (spawnIndex < 0 || spawnIndex >= spawnPoints.length) {
-                spawnIndex = ThreadLocalRandom.current().nextInt(
-                    spawnPoints.length
-                );
-            }
-            Location spawnPoint = spawnPoints[spawnIndex].location();
             player.removeScoreboardTag("combat");
-            boolean teleported = player.teleport(
-                new Location(
-                    targetWorld,
-                    spawnPoint.getX(),
-                    spawnPoint.getY(),
-                    spawnPoint.getZ(),
-                    spawnPoint.getYaw(),
-                    spawnPoint.getPitch()
-                )
-            );
+            boolean teleported = player.teleport(destination);
             if (!teleported) return;
             player.closeInventory();
             clearLobbyItems(player);
