@@ -2,6 +2,7 @@ package com.defspacemine.snapshotpvp.manakit;
 
 import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 import com.defspacemine.snapshotpvp.WeatherManager;
+import com.defspacemine.snapshotpvp.map.RegenerativeGameMap;
 import java.util.ArrayList;
 import java.util.List;
 import org.bukkit.Bukkit;
@@ -191,6 +192,7 @@ public class AtlantianPrince extends ManaKit implements Listener {
                     b.getType() != Material.WATER && b.getType() == Material.AIR
                 ) {
                     b.setType(Material.WATER);
+                    RegenerativeGameMap.syncCustomBlockChange(b);
                     floodedBlocks.add(b);
                 }
             }
@@ -203,6 +205,7 @@ public class AtlantianPrince extends ManaKit implements Listener {
                 for (Block b : floodedBlocks) {
                     if (b.getType() == Material.WATER) {
                         b.setType(Material.AIR);
+                        RegenerativeGameMap.syncCustomBlockChange(b);
                     }
                 }
             }

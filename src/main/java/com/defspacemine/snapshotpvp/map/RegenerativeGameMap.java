@@ -161,6 +161,15 @@ public abstract class RegenerativeGameMap extends GameMap implements Listener {
         );
     }
 
+    public static void syncCustomBlockChange(Block block) {
+        RegenerativeGameMap gameMap = ACTIVE_MAPS.get(
+            block.getWorld().getUID()
+        );
+        if (gameMap == null) return;
+
+        gameMap.shadowSyncLocations.add(block.getLocation());
+    }
+
     @Override
     public void onTick() {
         currentTick++;
@@ -478,6 +487,7 @@ public abstract class RegenerativeGameMap extends GameMap implements Listener {
 
         if (isFluid(block.getType())) {
             block.setType(Material.AIR, false);
+            shadowSyncLocations.add(loc);
             // Air is what was here originally, so there is nothing left to roll back.
             // Anything else (a crater, a washed-away torch) stays queued as before.
             if (original.getType().isAir()) finishRollback(loc);
@@ -494,6 +504,7 @@ public abstract class RegenerativeGameMap extends GameMap implements Listener {
         ) {
             now.setWaterlogged(false);
             block.setBlockData(now, false);
+            shadowSyncLocations.add(loc);
         }
     }
 

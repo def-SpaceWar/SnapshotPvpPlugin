@@ -1,12 +1,12 @@
 package com.defspacemine.snapshotpvp.manakit;
 
-import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
@@ -23,17 +23,14 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.ZombieHorse;
-import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
-import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -41,6 +38,8 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
+
+import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
 
 public class Hacker extends ManaKit implements Listener {
     @Override
@@ -70,7 +69,7 @@ public class Hacker extends ManaKit implements Listener {
         Vector velocity,
         double health,
         boolean isFlying,
-        int flightExpiry,
+        int flightTicksRemaining,
         int attackCount,
         int flightAttackCount,
         int trojanAttackCount,
@@ -160,7 +159,7 @@ public class Hacker extends ManaKit implements Listener {
                 p.getVelocity().clone(),
                 p.getHealth(),
                 p.isFlying(),
-                flightExpiry,
+                Math.max(0, flightExpiry - currentTick),
                 attackCount,
                 flightAttackCount,
                 trojanAttackCount,
@@ -514,35 +513,25 @@ public class Hacker extends ManaKit implements Listener {
             // Restore state (Location, Velocity, Health)
             p.teleport(destination);
             p.setVelocity(past.velocity());
+            p.setFallDistance(0.0f);
             p.setHealth(Math.min(p.getMaxHealth(), past.health()));
+
+            // The snapshots after this point belong to the timeline we just
+            // undid, so start recording fresh from the restored state.
+            history.clear();
 
             PersistentDataContainer playerPdc = p.getPersistentDataContainer();
             int currentTick = (int) p.getWorld().getGameTime();
 
-            // Calculate how many ticks of flight time were remaining 5 seconds ago
-            int oldExpiry = past.flightExpiry();
-            if (oldExpiry > currentTick) {
-                int remainingTicks = oldExpiry - (currentTick - 100);
-                if (remainingTicks > 0) {
-                    int restoredExpiry = currentTick + remainingTicks;
-                    playerPdc.set(
-                        flightExpiryKey,
-                        PersistentDataType.INTEGER,
-                        restoredExpiry
-                    );
-                    p.setAllowFlight(true);
-                    p.setFlying(past.isFlying());
-                } else {
-                    playerPdc.set(
-                        flightExpiryKey,
-                        PersistentDataType.INTEGER,
-                        0
-                    );
-                    if (p.getGameMode() != GameMode.CREATIVE) {
-                        p.setAllowFlight(false);
-                        p.setFlying(false);
-                    }
-                }
+            // Flight: give back exactly the time that was left on it back then
+            if (past.flightTicksRemaining() > 0) {
+                playerPdc.set(
+                    flightExpiryKey,
+                    PersistentDataType.INTEGER,
+                    currentTick + past.flightTicksRemaining()
+                );
+                p.setAllowFlight(true);
+                p.setFlying(past.isFlying());
             } else {
                 playerPdc.set(flightExpiryKey, PersistentDataType.INTEGER, 0);
                 if (p.getGameMode() != GameMode.CREATIVE) {
@@ -551,34 +540,39 @@ public class Hacker extends ManaKit implements Listener {
                 }
             }
 
-            // Restore Flight Ability Attack Progress & Item State
+            // Every ability goes back to exactly how it was: both the charge
+            // progress and whether the item was in the inventory.
+
+            // Flight Override
             playerPdc.set(
                 flightAttackCountKey,
                 PersistentDataType.INTEGER,
                 past.flightAttackCount()
             );
-            if (past.hadFlightItem() && !hasFlightItemInInventory(p)) {
-                giveFlightItem(p);
+            if (past.hadFlightItem()) {
+                if (!hasFlightItemInInventory(p)) giveFlightItem(p);
+            } else {
+                SnapshotPvpPlugin.clearInv(p, Material.FEATHER);
             }
 
-            // Restore Trojan Horse Attack Progress & Item State
+            // Trojan Horse
             playerPdc.set(
                 trojanAttackCountKey,
                 PersistentDataType.INTEGER,
                 past.trojanAttackCount()
             );
-            if (past.hadTrojanItem() && !hasTrojanItemInInventory(p)) {
-                giveTrojanItem(p);
+            if (past.hadTrojanItem()) {
+                if (!hasTrojanItemInInventory(p)) giveTrojanItem(p);
+            } else {
+                SnapshotPvpPlugin.clearInv(p, Material.ZOMBIE_HORSE_SPAWN_EGG);
             }
 
-            // Restore Time Rewind Attack Progress (Only if no clock is held, to prevent rewind self-charging)
-            if (!hasRewindItemInInventory(p)) {
-                playerPdc.set(
-                    attackCountKey,
-                    PersistentDataType.INTEGER,
-                    past.attackCount()
-                );
-            }
+            // Time Rewind (the clock just used is never given back)
+            playerPdc.set(
+                attackCountKey,
+                PersistentDataType.INTEGER,
+                past.attackCount()
+            );
 
             // Visual effects after teleporting
             Location newLoc = past.location();
@@ -618,7 +612,7 @@ public class Hacker extends ManaKit implements Listener {
                     ChatColor.AQUA +
                         "Creative Flight " +
                         ChatColor.GRAY +
-                        "for 20 seconds."
+                        "for 15 seconds."
                 )
             );
             meta.addEnchant(Enchantment.VANISHING_CURSE, 1, true);
