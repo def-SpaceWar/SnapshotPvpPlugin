@@ -149,7 +149,7 @@ public class Butcher extends ManaKit {
             "dummyKillstreak"
         );
         String underpoweredStatus = ticksRemaining > 0
-            ? "Underpowered: " + ((ticksRemaining + 19) / 20) + "s"
+            ? "Underpowered: " + ticksRemaining + " ticks"
             : "Underpowered: " + ChatColor.WHITE + (killstreak % 2) + "/2";
         player.sendActionBar(
             ChatColor.GOLD +
@@ -294,6 +294,13 @@ public class Butcher extends ManaKit {
             underpoweredTimer,
             PersistentDataType.INTEGER,
             UNDERPOWERED_DURATION_TICKS
+        );
+        player.addPotionEffect(
+            new PotionEffect(
+                PotionEffectType.REGENERATION,
+                UNDERPOWERED_DURATION_TICKS,
+                1
+            )
         );
         playAbilityFeedback(player);
     }
