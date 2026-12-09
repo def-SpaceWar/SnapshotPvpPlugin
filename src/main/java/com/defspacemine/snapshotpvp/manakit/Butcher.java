@@ -46,7 +46,7 @@ public class Butcher extends ManaKit {
     private final ItemStack sliceAndDicePotion;
 
     public Butcher() {
-        super("butcher", "Butcher", "[Melee Executioner]", 2);
+        super("butcher", "Butcher", "[Melee Damage]", 0);
 
         underpoweredItem = new ItemStack(Material.PUFFERFISH);
         ItemMeta underpoweredMeta = underpoweredItem.getItemMeta();
@@ -150,8 +150,7 @@ public class Butcher extends ManaKit {
         );
         String underpoweredStatus = ticksRemaining > 0
             ? "Underpowered: " + ((ticksRemaining + 19) / 20) + "s"
-            : "Underpowered: " +
-              SnapshotPvpPlugin.countInv(player, this::isUnderpoweredItem);
+            : "Underpowered: " + ChatColor.WHITE + (killstreak % 2) + "/2";
         player.sendActionBar(
             ChatColor.GOLD +
                 underpoweredStatus +
