@@ -170,15 +170,13 @@ public class Tactician extends ManaKit {
         int killstreak = SnapshotPvpPlugin.getPlayerScore(
                 player,
                 "dummyKillstreak");
-        int arrowCount = SnapshotPvpPlugin.countInv(player, Material.ARROW);
-        Component arrowStatus = Component.text(
-                arrowCount == 0
-                        ? Integer.toString(ARROW_RESTOCK_TICKS - arrowTicks)
-                        : arrowCount + "/1 arrow",
-                NamedTextColor.WHITE);
         player.sendActionBar(
-                Component.text("Arrow & TNT: ", NamedTextColor.GREEN)
-                        .append(arrowStatus)
+                Component.text("Arrow: ", NamedTextColor.GREEN)
+                        .append(
+                                Component.text(
+                                        SnapshotPvpPlugin.countInv(player, Material.ARROW) +
+                                                "/1",
+                                        NamedTextColor.WHITE))
                         .append(Component.text("  |  ", NamedTextColor.GRAY))
                         .append(Component.text("Airstrike: ", NamedTextColor.GOLD))
                         .append(
@@ -238,7 +236,6 @@ public class Tactician extends ManaKit {
                 TNTPrimed tnt = (TNTPrimed) origin
                         .getWorld()
                         .spawnEntity(origin, EntityType.TNT);
-                tnt.setSource(player);
                 tnt.setFuseTicks(rng.nextInt(
                         GEYSER_FUSE_MIN_TICKS,
                         GEYSER_FUSE_MAX_TICKS + 1));
@@ -299,6 +296,7 @@ public class Tactician extends ManaKit {
                 .spawnEntity(spawnLocation, EntityType.SULFUR_CUBE);
         cube.setInvisible(true);
         cube.setSilent(true);
+        CustomEggListener.injectOwner(cube, player);
         cube.setGravity(true);
         // The cube carries the TNT in its body slot instead of having a primed
         // TNT riding it. A riding TNT entity intercepts hits meant for the cube
@@ -328,7 +326,6 @@ public class Tactician extends ManaKit {
                     TNTPrimed tnt = (TNTPrimed) lastLocation
                             .getWorld()
                             .spawnEntity(lastLocation, EntityType.TNT);
-                    tnt.setSource(player);
                     tnt.setFuseTicks(1);
                     tnt.setIsIncendiary(false);
                     CustomEggListener.injectOwner(tnt, player);
@@ -408,7 +405,6 @@ public class Tactician extends ManaKit {
         TNTPrimed tnt = (TNTPrimed) spawnLocation
                 .getWorld()
                 .spawnEntity(spawnLocation, EntityType.TNT);
-        tnt.setSource(player);
         tnt.setFuseTicks(AIRSTRIKE_FUSE_TICKS);
         tnt.setIsIncendiary(false);
         CustomEggListener.injectOwner(tnt, player);
