@@ -381,7 +381,8 @@ public abstract class ManaKit {
                 "fire_in_the_hole",
                 "incendiary",
                 "hellbound_ronin",
-                "headless_horseman" -> Color.fromRGB(0xFF7D23);
+                "headless_horseman",
+                "butcher" -> Color.fromRGB(0xFF7D23);
             case
                 "mercenary",
                 "japanese_goblin",
@@ -415,6 +416,7 @@ public abstract class ManaKit {
                 "barbarian",
                 "violence",
                 "buckshot_viking",
+                "butcher",
                 "colossus",
                 "juggernaut" -> Sound.ENTITY_PLAYER_ATTACK_SWEEP;
             case
@@ -461,6 +463,7 @@ public abstract class ManaKit {
                 "barbarian",
                 "violence",
                 "buckshot_viking",
+                "butcher",
                 "colossus",
                 "juggernaut" -> 0.8f;
             case
