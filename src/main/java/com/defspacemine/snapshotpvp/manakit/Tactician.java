@@ -10,6 +10,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
+import org.bukkit.Sound;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
@@ -113,7 +114,8 @@ public class Tactician extends ManaKit {
                 SHULKER_Y,
                 SHULKER_Z);
         SnapshotPvpPlugin.clearInv(player, Material.ARROW);
-        giveAbilityItem(player, tntItem);
+        if (SnapshotPvpPlugin.countInv(player, tntItem) == 0)
+            giveAbilityItem(player, tntItem);
     }
 
     @Override
@@ -147,7 +149,10 @@ public class Tactician extends ManaKit {
         if (arrowTicks >= ARROW_RESTOCK_TICKS) {
             arrowTicks = 0;
             if (SnapshotPvpPlugin.countInv(player, Material.ARROW) == 0) {
-                giveAbilityItems(player, new ItemStack(Material.ARROW), tntItem);
+                giveAbilityItem(player, new ItemStack(Material.ARROW));
+                if (SnapshotPvpPlugin.countInv(player, tntItem) == 0) {
+                    giveAbilityItem(player, tntItem);
+                }
             }
         }
         pdc.set(arrowRestockCounter, PersistentDataType.INTEGER, arrowTicks);
@@ -227,28 +232,24 @@ public class Tactician extends ManaKit {
                     cancel();
                     return;
                 }
-                spawnGeyserTnt(player, origin);
+                ThreadLocalRandom rng = ThreadLocalRandom.current();
+                TNTPrimed tnt = (TNTPrimed) origin
+                        .getWorld()
+                        .spawnEntity(origin, EntityType.TNT);
+                tnt.setSource(player);
+                tnt.setFuseTicks(rng.nextInt(
+                        GEYSER_FUSE_MIN_TICKS,
+                        GEYSER_FUSE_MAX_TICKS + 1));
+                tnt.setIsIncendiary(false);
+                tnt.setVelocity(new Vector(
+                        rng.nextDouble(-0.15, 0.15),
+                        rng.nextDouble(0.7, 1.1),
+                        rng.nextDouble(-0.15, 0.15)));
+                CustomEggListener.injectOwner(tnt, player);
+                origin.getWorld().spawnParticle(Particle.EXPLOSION, origin, 1);
                 spawned++;
             }
         }.runTaskTimer(SnapshotPvpPlugin.instance, 0L, 2L);
-    }
-
-    private void spawnGeyserTnt(Player player, Location origin) {
-        ThreadLocalRandom rng = ThreadLocalRandom.current();
-        TNTPrimed tnt = (TNTPrimed) origin
-                .getWorld()
-                .spawnEntity(origin, EntityType.TNT);
-        tnt.setSource(player);
-        tnt.setFuseTicks(rng.nextInt(
-                GEYSER_FUSE_MIN_TICKS,
-                GEYSER_FUSE_MAX_TICKS + 1));
-        tnt.setIsIncendiary(false);
-        tnt.setVelocity(new Vector(
-                rng.nextDouble(-0.15, 0.15),
-                rng.nextDouble(0.7, 1.1),
-                rng.nextDouble(-0.15, 0.15)));
-        CustomEggListener.injectOwner(tnt, player);
-        origin.getWorld().spawnParticle(Particle.EXPLOSION, origin, 1);
     }
 
     @Override
@@ -296,36 +297,45 @@ public class Tactician extends ManaKit {
                 .spawnEntity(spawnLocation, EntityType.SULFUR_CUBE);
         cube.setInvisible(true);
         cube.setSilent(true);
-        // Not calling setAware(false): unaware mobs skip physics/knockback,
-        // which left the cube (and its TNT) floating and unhittable.
-        cube.setWander(false);
-        cube.setInvulnerable(false);
-        cube.setCollidable(true);
-        CustomEggListener.injectOwner(cube, player);
+        cube.setGravity(true);
+        // The cube carries the TNT in its body slot instead of having a primed
+        // TNT riding it. A riding TNT entity intercepts hits meant for the cube
+        // and keeps it from being knocked around. The real TNT is spawned at the
+        // cube's last position when the fuse runs out.
+        cube.getEquipment().setItem(EquipmentSlot.BODY, new ItemStack(Material.TNT));
+        cube.getEquipment().setDropChance(EquipmentSlot.BODY, 0f);
 
-        TNTPrimed tnt = (TNTPrimed) spawnLocation
-            .getWorld()
-            .spawnEntity(spawnLocation, EntityType.TNT);
-        tnt.setSource(player);
-        tnt.setFuseTicks(SULFUR_TNT_FUSE_TICKS);
-        tnt.setIsIncendiary(false);
-        CustomEggListener.injectOwner(tnt, player);
-
-        if (!cube.addPassenger(tnt)) {
-            cube
-                .getEquipment()
-                .setItem(EquipmentSlot.BODY, new ItemStack(Material.TNT));
-        }
+        spawnLocation.getWorld().playSound(
+                spawnLocation,
+                Sound.ENTITY_TNT_PRIMED,
+                1f,
+                1f);
 
         new BukkitRunnable() {
+            private int ticks;
+            private Location lastLocation = spawnLocation.clone();
+
             @Override
             public void run() {
-                if (cube.isValid()) cube.remove();
+                if (cube.isValid()) {
+                    lastLocation = cube.getLocation();
+                }
+
+                if (ticks >= SULFUR_TNT_FUSE_TICKS) {
+                    if (cube.isValid()) cube.remove();
+                    TNTPrimed tnt = (TNTPrimed) lastLocation
+                            .getWorld()
+                            .spawnEntity(lastLocation, EntityType.TNT);
+                    tnt.setSource(player);
+                    tnt.setFuseTicks(1);
+                    tnt.setIsIncendiary(false);
+                    CustomEggListener.injectOwner(tnt, player);
+                    cancel();
+                    return;
+                }
+                ticks++;
             }
-        }.runTaskLater(
-            SnapshotPvpPlugin.instance,
-            SULFUR_TNT_FUSE_TICKS + 1L
-        );
+        }.runTaskTimer(SnapshotPvpPlugin.instance, 1L, 1L);
 
         playAbilityFeedback(player);
         return true;
@@ -413,18 +423,12 @@ public class Tactician extends ManaKit {
     }
 
     private void giveAbilityItem(Player player, ItemStack item) {
-        giveAbilityItems(player, item);
-    }
-
-    private void giveAbilityItems(Player player, ItemStack... items) {
-        for (ItemStack item : items) {
-            var leftovers = player.getInventory().addItem(item.clone());
-            leftovers
-                    .values()
-                    .forEach(leftover -> player.getWorld().dropItemNaturally(
-                            player.getLocation(),
-                            leftover));
-        }
+        var leftovers = player.getInventory().addItem(item.clone());
+        leftovers
+                .values()
+                .forEach(leftover -> player.getWorld().dropItemNaturally(
+                        player.getLocation(),
+                        leftover));
         playItemGainFeedback(player);
     }
 
