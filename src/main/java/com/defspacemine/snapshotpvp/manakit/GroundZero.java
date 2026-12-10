@@ -52,8 +52,8 @@ public class GroundZero extends ManaKit {
     private static final float TAKEOFF_BLAST_MAX = 4f;
     private static final double TAKEOFF_BLAST_MAX_HEIGHT = 6.0; // blocks up = max size
     // Landing explosion: bigger the longer you were in the air.
-    private static final float LANDING_BLAST_MIN = 3f;
-    private static final float LANDING_BLAST_MAX = 8f;
+    private static final float LANDING_BLAST_MIN = 1f;
+    private static final float LANDING_BLAST_MAX = 4f;
     private static final int LANDING_BLAST_MAX_TICKS = 60; // airtime = max size
     private static final int LANDING_GRACE_TICKS = 4; // ignore ground right after launch
     private static final int MAX_LEAP_TICKS = 200; // safety: give up tracking a jump
