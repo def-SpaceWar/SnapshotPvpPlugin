@@ -2,8 +2,10 @@ package com.defspacemine.snapshotpvp.manakit;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 
 import org.bukkit.ChatColor;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -56,6 +58,12 @@ public class DevilHunter extends ManaKit {
     // (both inside the 20 seconds).
     private static final int RAMP_IN_TICKS = 40;
     private static final int RAMP_OUT_TICKS = 40;
+    private static final int TRANSFORM_PARTICLE_MIN_INTERVAL = 8;
+    private static final int TRANSFORM_PARTICLE_MAX_INTERVAL = 40;
+    private static final Particle.DustOptions DEVIL_DUST = new Particle.DustOptions(
+        Color.fromRGB(0x5A0000),
+        1.4f
+    );
 
     // --- Transformation attribute modifiers (all under the defspacemine namespace) ---
     private record Mod(
@@ -87,6 +95,10 @@ public class DevilHunter extends ManaKit {
     private final NamespacedKey killCounter = ManaKitListener.MANA_KIT_DATA2;
     private final NamespacedKey transformTicks = ManaKitListener.MANA_KIT_DATA3;
     private final NamespacedKey rampInTicks = ManaKitListener.MANA_KIT_DATA4;
+    private static final NamespacedKey TRANSFORM_PARTICLE_COOLDOWN = new NamespacedKey(
+        "defspacemine",
+        "devil_transform_particle_cooldown"
+    );
 
     // --- Item tagging ---
     private static final NamespacedKey ITEM_KEY = new NamespacedKey(
@@ -229,6 +241,7 @@ public class DevilHunter extends ManaKit {
                 p.getWorld().playSound(p.getLocation(), Sound.BLOCK_BEACON_DEACTIVATE, 1f, 0.6f);
             } else {
                 pdc.set(transformTicks, PersistentDataType.INTEGER, transformLeft);
+                spawnTransformationParticles(p, transformLeft);
 
                 int rampIn = pdc.getOrDefault(rampInTicks, PersistentDataType.INTEGER, 0);
                 boolean rampingIn = rampIn < RAMP_IN_TICKS;
@@ -246,6 +259,22 @@ public class DevilHunter extends ManaKit {
                     updateModifiers(p, transformLeft, rampIn);
                 }
             }
+        }
+
+        if (
+            (hasTransformItem || transformLeft > 0) &&
+            p.getWorld().getGameTime() % 10 == 0
+        ) {
+            p.getWorld().spawnParticle(
+                Particle.DUST,
+                p.getLocation().add(0, 1, 0),
+                2,
+                0.25,
+                0.35,
+                0.25,
+                0,
+                DEVIL_DUST
+            );
         }
 
         String sep = ChatColor.GRAY + "  |  ";
@@ -364,6 +393,7 @@ public class DevilHunter extends ManaKit {
     private void startTransformation(Player p) {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         pdc.set(transformTicks, PersistentDataType.INTEGER, TRANSFORM_TICKS);
+        pdc.set(TRANSFORM_PARTICLE_COOLDOWN, PersistentDataType.INTEGER, 8);
         // Re-activating while already transformed keeps the current ramp-in progress.
         int rampIn = pdc.getOrDefault(rampInTicks, PersistentDataType.INTEGER, 0);
         updateModifiers(p, TRANSFORM_TICKS, rampIn);
@@ -377,6 +407,40 @@ public class DevilHunter extends ManaKit {
         p.getWorld().playSound(loc, Sound.ENTITY_RAVAGER_ROAR, 1.2f, 0.6f);
         p.getWorld().playSound(loc, Sound.ENTITY_WITHER_AMBIENT, 1.0f, 0.5f);
         playAbilityFeedback(p);
+    }
+
+    private void spawnTransformationParticles(Player p, int ticksLeft) {
+        PersistentDataContainer pdc = p.getPersistentDataContainer();
+        int cooldown = pdc.getOrDefault(
+            TRANSFORM_PARTICLE_COOLDOWN,
+            PersistentDataType.INTEGER,
+            0
+        );
+        if (cooldown > 0) cooldown--;
+
+        if (cooldown == 0) {
+            p.getWorld().spawnParticle(
+                Particle.DUST,
+                p.getLocation().add(0, 1, 0),
+                24,
+                0.5,
+                0.7,
+                0.5,
+                0.03,
+                DEVIL_DUST
+            );
+
+            double progress = 1.0 - ticksLeft / (double) TRANSFORM_TICKS;
+            int interval = TRANSFORM_PARTICLE_MIN_INTERVAL +
+                (int) Math.round(
+                    (TRANSFORM_PARTICLE_MAX_INTERVAL - TRANSFORM_PARTICLE_MIN_INTERVAL) *
+                    progress
+                );
+            int minInterval = Math.max(TRANSFORM_PARTICLE_MIN_INTERVAL, interval - 3);
+            cooldown = ThreadLocalRandom.current().nextInt(minInterval, interval + 4);
+        }
+
+        pdc.set(TRANSFORM_PARTICLE_COOLDOWN, PersistentDataType.INTEGER, cooldown);
     }
 
     /**
@@ -413,6 +477,7 @@ public class DevilHunter extends ManaKit {
         }
         pdc.set(transformTicks, PersistentDataType.INTEGER, 0);
         pdc.set(rampInTicks, PersistentDataType.INTEGER, 0);
+        pdc.remove(TRANSFORM_PARTICLE_COOLDOWN);
         if (wasActive) p.removePotionEffect(PotionEffectType.GLOWING);
     }
 

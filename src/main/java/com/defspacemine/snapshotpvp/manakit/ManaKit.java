@@ -419,6 +419,7 @@ public abstract class ManaKit {
             case "gambler", "thief" -> Color.fromRGB(0xFFC341);
             case "jockey" -> Color.fromRGB(0xA07346);
             case "sculk_warrior" -> Color.fromRGB(0x2DCDBE);
+            case "devil_hunter" -> Color.fromRGB(0x5A0000);
             default -> Color.fromRGB(0xBE96FF);
         };
     }
@@ -475,6 +476,7 @@ public abstract class ManaKit {
             case "jockey" -> Sound.ENTITY_HORSE_AMBIENT;
             case "squire", "light_paladin" -> Sound.ENTITY_PLAYER_LEVELUP;
             case "titan" -> Sound.BLOCK_AMETHYST_BLOCK_CHIME;
+            case "devil_hunter" -> Sound.ENTITY_WITHER_HURT;
             default -> Sound.ENTITY_EXPERIENCE_ORB_PICKUP;
         };
     }
@@ -498,6 +500,7 @@ public abstract class ManaKit {
                     "hellbound_ronin",
                     "headless_horseman" ->
                 0.9f;
+            case "devil_hunter" -> 0.8f;
             default -> 1.0f;
         };
     }
