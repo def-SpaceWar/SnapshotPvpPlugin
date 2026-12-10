@@ -1,10 +1,5 @@
 package com.defspacemine.snapshotpvp.manakit;
 
-import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
-import com.defspacemine.snapshotpvp.lobby.ManaKitLobbyType;
-import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
-import dev.triumphteam.gui.guis.Gui;
-import dev.triumphteam.gui.guis.GuiItem;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -12,8 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
@@ -29,6 +23,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
@@ -50,10 +45,17 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scoreboard.Team;
+
+import com.defspacemine.snapshotpvp.SnapshotPvpPlugin;
+import com.defspacemine.snapshotpvp.lobby.ManaKitLobbyType;
+import com.defspacemine.snapshotpvp.tablist.GlobalTablistManager;
+
+import dev.triumphteam.gui.guis.Gui;
+import dev.triumphteam.gui.guis.GuiItem;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 
 public final class ManaKitListener implements Listener {
 
@@ -282,6 +284,7 @@ public final class ManaKitListener implements Listener {
         registerKit(new Butcher());
         registerKit(new Tactician());
         registerKit(new GroundZero());
+        registerKit(new DevilHunter());
 
         // registerKit(new Dante());
         // registerKit(new IronMan());
@@ -1032,5 +1035,15 @@ public final class ManaKitListener implements Listener {
         if (!kit.canCraft(p, e.getRecipe().getResult())) {
             e.setCancelled(true);
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBlockBreak(BlockBreakEvent event) {
+        Player player = event.getPlayer();
+        if (!player.getScoreboardTags().contains("combat")) return;
+        ManaKit kit = getPlayerKit(player);
+        if (kit == null) return;
+        if (ManaKit.isInShadowWorld(player)) return;
+        kit.onBlockBreak(player, event);
     }
 }

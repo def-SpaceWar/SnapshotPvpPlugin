@@ -82,8 +82,8 @@ public final class GameMapRegistry {
             BobLands.WORLD_MAX,
             BobLands.worldLoc,
             List.of(
-                new GamemodeCompatibility("deathmatch", List.of(-1, 10, 20)),
-                new GamemodeCompatibility("streakmatch", List.of(-1, 5, 10)),
+                new GamemodeCompatibility("deathmatch", List.of(10, 20, -1)),
+                new GamemodeCompatibility("streakmatch", List.of(3, 5, -1)),
                 new GamemodeCompatibility("kit_rotation", List.of(5, 10, -1))
             ),
             BobLands::new
