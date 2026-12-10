@@ -94,37 +94,33 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 public class CustomEggListener implements Listener {
 
     public static final NamespacedKey CUSTOM_EGG = new NamespacedKey(
-        "defspacemine",
-        "custom_egg"
-    );
-    /** Fuse length for a sulfur cube carrying TNT, counted from when the cube spawned. */
+            "defspacemine",
+            "custom_egg");
+    /**
+     * Fuse length for a sulfur cube carrying TNT, counted from when the cube
+     * spawned.
+     */
     public static final int TNT_CUBE_FUSE_TICKS = 80;
     public static final NamespacedKey OWNER = new NamespacedKey(
-        "defspacemine",
-        "owner"
-    );
+            "defspacemine",
+            "owner");
     public static final NamespacedKey CUSTOM_DAMAGE = new NamespacedKey(
-        "defspacemine",
-        "custom_damage"
-    );
+            "defspacemine",
+            "custom_damage");
     public static final NamespacedKey CUSTOM_DAMAGE_MULTIPLIER = new NamespacedKey(
-        "defspacemine",
-        "custom_damage_multiplier"
-    );
+            "defspacemine",
+            "custom_damage_multiplier");
 
     public static final NamespacedKey RED_TERROR = new NamespacedKey(
-        "defspacemine",
-        "red_terror"
-    );
+            "defspacemine",
+            "red_terror");
     public static final NamespacedKey BLINDING_LIGHT = new NamespacedKey(
-        "defspacemine",
-        "blinding_light"
-    );
+            "defspacemine",
+            "blinding_light");
     private static final String OMNISCIENT_TAG = "omniscient";
 
     private static final Map<String, CustomMob> registry = new HashMap<>();
-    private final Map<UUID, TextDisplay> explosiveTimerDisplays =
-        new HashMap<>();
+    private final Map<UUID, TextDisplay> explosiveTimerDisplays = new HashMap<>();
 
     public static void register(CustomMob mob) {
         registry.put(mob.getId(), mob);
@@ -153,22 +149,26 @@ public class CustomEggListener implements Listener {
     }
 
     public static Player getOwner(Entity entity) {
-        if (entity == null) return null;
+        if (entity == null)
+            return null;
         String uuid = entity
-            .getPersistentDataContainer()
-            .get(OWNER, PersistentDataType.STRING);
+                .getPersistentDataContainer()
+                .get(OWNER, PersistentDataType.STRING);
 
-        if (uuid == null) return null;
+        if (uuid == null)
+            return null;
         return Bukkit.getPlayer(UUID.fromString(uuid));
     }
 
     public static Player getOwner(ItemMeta meta) {
-        if (meta == null) return null;
+        if (meta == null)
+            return null;
         String uuid = meta
-            .getPersistentDataContainer()
-            .get(OWNER, PersistentDataType.STRING);
+                .getPersistentDataContainer()
+                .get(OWNER, PersistentDataType.STRING);
 
-        if (uuid == null) return null;
+        if (uuid == null)
+            return null;
         return Bukkit.getPlayer(UUID.fromString(uuid));
     }
 
@@ -201,41 +201,45 @@ public class CustomEggListener implements Listener {
 
     @EventHandler
     public void onInteract(PlayerInteractEvent e) {
-        if (e.getClickedBlock() == null) return;
+        if (e.getClickedBlock() == null)
+            return;
 
-        if (!e.hasItem()) return;
+        if (!e.hasItem())
+            return;
 
         Action action = e.getAction();
-        if (
-            action != Action.RIGHT_CLICK_AIR &&
-            action != Action.RIGHT_CLICK_BLOCK
-        ) return;
+        if (action != Action.RIGHT_CLICK_AIR &&
+                action != Action.RIGHT_CLICK_BLOCK)
+            return;
 
         ItemStack item = e.getItem();
-        if (
-            item == null || !item.getType().toString().endsWith("_SPAWN_EGG")
-        ) return;
+        if (item == null || !item.getType().toString().endsWith("_SPAWN_EGG"))
+            return;
 
         ItemMeta meta = item.getItemMeta();
-        if (meta == null) return;
+        if (meta == null)
+            return;
 
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
         String id = pdc.get(
-            CustomEggListener.CUSTOM_EGG,
-            PersistentDataType.STRING
-        );
-        if (id == null) return;
+                CustomEggListener.CUSTOM_EGG,
+                PersistentDataType.STRING);
+        if (id == null)
+            return;
 
-        if (!exists(id)) return;
+        if (!exists(id))
+            return;
 
         Block clicked = e.getClickedBlock();
         BlockFace face = e.getBlockFace();
 
-        if (clicked == null || face == null) return;
+        if (clicked == null || face == null)
+            return;
 
         Block targetBlock = clicked.getRelative(face);
 
-        if (!targetBlock.isPassable()) return;
+        if (!targetBlock.isPassable())
+            return;
 
         e.setCancelled(true);
 
@@ -243,63 +247,61 @@ public class CustomEggListener implements Listener {
         CustomMob mob = get(id);
         mob.spawn(spawnLoc.add(0, 0.01, 0), pdc);
 
-        if (e.getPlayer().getGameMode() != GameMode.CREATIVE) item.setAmount(
-            item.getAmount() - 1
-        );
+        if (e.getPlayer().getGameMode() != GameMode.CREATIVE)
+            item.setAmount(
+                    item.getAmount() - 1);
     }
 
     @EventHandler
     public void onEntityDamage(EntityDamageByEntityEvent e) {
         {
             Entity causing = e.getDamageSource().getCausingEntity();
-            if (causing instanceof Player) return;
+            if (causing instanceof Player)
+                return;
         }
 
         DamageSource dmgSrc = e.getDamageSource();
         Entity entity = dmgSrc.getCausingEntity();
-        if (entity == null) entity = e.getDamager();
+        if (entity == null)
+            entity = e.getDamager();
         PersistentDataContainer pdc = entity.getPersistentDataContainer();
         double damage = pdc.getOrDefault(
-            CUSTOM_DAMAGE,
-            PersistentDataType.FLOAT,
-            (float) e.getDamage()
-        );
+                CUSTOM_DAMAGE,
+                PersistentDataType.FLOAT,
+                (float) e.getDamage());
         double multiplier = pdc.getOrDefault(
-            CUSTOM_DAMAGE_MULTIPLIER,
-            PersistentDataType.FLOAT,
-            1f
-        );
+                CUSTOM_DAMAGE_MULTIPLIER,
+                PersistentDataType.FLOAT,
+                1f);
         double finalDamage = damage * multiplier;
         e.setDamage(finalDamage);
 
         Player owner = getOwner(entity);
-        if (owner == null) return;
+        if (owner == null)
+            return;
 
         Team ownerTeam = SnapshotPvpPlugin.scoreboard.getEntryTeam(
-            owner.getName()
-        );
+                owner.getName());
         if (entity instanceof Creeper creeper) {
             if (e.getEntity() instanceof LivingEntity victim) {
                 e.setCancelled(true);
                 applyExplosionKnockback(
-                    victim,
-                    creeper.getLocation(),
-                    creeper.getExplosionRadius(),
-                    creeper.isPowered()
-                );
+                        victim,
+                        creeper.getLocation(),
+                        creeper.getExplosionRadius(),
+                        creeper.isPowered());
                 Bukkit.getScheduler().runTaskLater(
-                    plugin,
-                    () -> {
-                        if (victim.isValid() && !victim.isDead()) victim.damage(
-                            finalDamage,
-                            DamageSource.builder(DamageType.EXPLOSION)
-                                .withDirectEntity(creeper)
-                                .withCausingEntity(owner)
-                                .build()
-                        );
-                    },
-                    1L
-                );
+                        plugin,
+                        () -> {
+                            if (victim.isValid() && !victim.isDead())
+                                victim.damage(
+                                        finalDamage,
+                                        DamageSource.builder(DamageType.EXPLOSION)
+                                                .withDirectEntity(creeper)
+                                                .withCausingEntity(owner)
+                                                .build());
+                        },
+                        1L);
             }
             return;
         }
@@ -308,33 +310,34 @@ public class CustomEggListener implements Listener {
             e.setCancelled(true);
 
             Entity damager = e.getDamager();
-            if (damager instanceof Arrow arrow) arrow.remove();
-            if (damager instanceof TippedArrow arrow) arrow.remove();
+            if (damager instanceof Arrow arrow)
+                arrow.remove();
+            if (damager instanceof TippedArrow arrow)
+                arrow.remove();
 
             final Entity direct = entity;
             Bukkit.getScheduler().runTaskLater(
-                plugin,
-                () -> {
-                    if (victim.isValid() && !victim.isDead()) victim.damage(
-                        finalDamage,
-                        DamageSource.builder(dmgSrc.getDamageType())
-                            .withDirectEntity(direct)
-                            .withCausingEntity(owner)
-                            .build()
-                    );
-                },
-                1L
-            );
+                    plugin,
+                    () -> {
+                        if (victim.isValid() && !victim.isDead())
+                            victim.damage(
+                                    finalDamage,
+                                    DamageSource.builder(dmgSrc.getDamageType())
+                                            .withDirectEntity(direct)
+                                            .withCausingEntity(owner)
+                                            .build());
+                    },
+                    1L);
         }
     }
 
     private void applyExplosionKnockback(
-        Entity entity,
-        Location explosion,
-        float radius,
-        boolean isPowered
-    ) {
-        if (isPowered) radius *= 2;
+            Entity entity,
+            Location explosion,
+            float radius,
+            boolean isPowered) {
+        if (isPowered)
+            radius *= 2;
         double exposure = getExplosionExposure(entity, explosion, 2);
 
         Location el = entity.getLocation();
@@ -343,37 +346,35 @@ public class CustomEggListener implements Listener {
         double dz = el.getZ() - explosion.getZ();
 
         double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (distance == 0) return;
+        if (distance == 0)
+            return;
 
         double nx = dx / distance;
         double ny = dy / distance;
         double nz = dz / distance;
 
         double distanceRatio = distance / radius;
-        if (distanceRatio > 1) return;
+        if (distanceRatio > 1)
+            return;
 
         double impact = (1 - distanceRatio) * exposure;
         Vector knockback = new Vector(
-            nx * impact,
-            ny * impact + impact * 0.5,
-            nz * impact
-        );
+                nx * impact,
+                ny * impact + impact * 0.5,
+                nz * impact);
 
         if (entity instanceof LivingEntity le) {
             double expRes = 0.0;
-            if (
-                le.getAttribute(Attribute.EXPLOSION_KNOCKBACK_RESISTANCE) !=
-                null
-            ) expRes = le
-                .getAttribute(Attribute.EXPLOSION_KNOCKBACK_RESISTANCE)
-                .getValue();
+            if (le.getAttribute(Attribute.EXPLOSION_KNOCKBACK_RESISTANCE) != null)
+                expRes = le
+                        .getAttribute(Attribute.EXPLOSION_KNOCKBACK_RESISTANCE)
+                        .getValue();
 
             double genRes = 0.0;
-            if (
-                le.getAttribute(Attribute.KNOCKBACK_RESISTANCE) != null
-            ) genRes = le
-                .getAttribute(Attribute.KNOCKBACK_RESISTANCE)
-                .getValue();
+            if (le.getAttribute(Attribute.KNOCKBACK_RESISTANCE) != null)
+                genRes = le
+                        .getAttribute(Attribute.KNOCKBACK_RESISTANCE)
+                        .getValue();
 
             expRes = Math.max(0, Math.min(1, expRes));
             genRes = Math.max(0, Math.min(1, genRes));
@@ -385,10 +386,9 @@ public class CustomEggListener implements Listener {
     }
 
     private double getExplosionExposure(
-        Entity entity,
-        Location explosionLoc,
-        int samplesPerAxis
-    ) {
+            Entity entity,
+            Location explosionLoc,
+            int samplesPerAxis) {
         BoundingBox box = entity.getBoundingBox();
 
         int unobstructed = 0;
@@ -408,58 +408,59 @@ public class CustomEggListener implements Listener {
                 for (int k = 0; k <= samplesPerAxis; k++) {
                     double z = box.getMinZ() + (dz * k) / samplesPerAxis;
                     Vector dir = new Vector(
-                        x - explosionLoc.getX(),
-                        y - explosionLoc.getY(),
-                        z - explosionLoc.getZ()
-                    );
+                            x - explosionLoc.getX(),
+                            y - explosionLoc.getY(),
+                            z - explosionLoc.getZ());
                     if (dir.isZero()) {
                         unobstructed++;
                         total++;
                         continue;
                     }
                     RayTraceResult result = world.rayTraceBlocks(
-                        explosionLoc,
-                        dir,
-                        dir.length(),
-                        FluidCollisionMode.NEVER
-                    );
-                    if (result == null) unobstructed++;
+                            explosionLoc,
+                            dir,
+                            dir.length(),
+                            FluidCollisionMode.NEVER);
+                    if (result == null)
+                        unobstructed++;
                     total++;
                 }
             }
         }
 
-        if (total == 0) return 1.0; // fallback
+        if (total == 0)
+            return 1.0; // fallback
         return (double) unobstructed / total;
     }
 
     @EventHandler
     public void onFireworkLaunch(EntitySpawnEvent e) {
-        if (!(e.getEntity() instanceof Firework firework)) return;
+        if (!(e.getEntity() instanceof Firework firework))
+            return;
 
         ItemStack item = firework.getItem();
-        if (item == null) return;
+        if (item == null)
+            return;
 
         ItemMeta meta = item.getItemMeta();
-        if (meta == null) return;
+        if (meta == null)
+            return;
 
-        if (
-            meta
+        if (meta
                 .getPersistentDataContainer()
-                .has(RED_TERROR, PersistentDataType.INTEGER)
-        ) startRedTerrorTask(firework);
+                .has(RED_TERROR, PersistentDataType.INTEGER))
+            startRedTerrorTask(firework);
 
-        if (
-            meta
+        if (meta
                 .getPersistentDataContainer()
-                .has(BLINDING_LIGHT, PersistentDataType.INTEGER)
-        ) startBlindingLightTask(firework);
+                .has(BLINDING_LIGHT, PersistentDataType.INTEGER))
+            startBlindingLightTask(firework);
     }
 
     private void startRedTerrorTask(Firework firework) {
         firework
-            .getPersistentDataContainer()
-            .set(RED_TERROR, PersistentDataType.INTEGER, 1);
+                .getPersistentDataContainer()
+                .set(RED_TERROR, PersistentDataType.INTEGER, 1);
         Vector dir = firework.getVelocity();
         Player owner = (Player) firework.getShooter();
 
@@ -478,16 +479,14 @@ public class CustomEggListener implements Listener {
                 World world = loc.getWorld();
 
                 Creeper creeper = (Creeper) world.spawnEntity(
-                    loc,
-                    EntityType.CREEPER
-                );
+                        loc,
+                        EntityType.CREEPER);
                 injectOwner(creeper, owner);
 
                 creeper.customName(
-                    Component.text("Red Terror")
-                        .color(NamedTextColor.RED)
-                        .decorate(TextDecoration.BOLD)
-                );
+                        Component.text("Red Terror")
+                                .color(NamedTextColor.RED)
+                                .decorate(TextDecoration.BOLD));
                 creeper.setFuseTicks(0);
                 creeper.setExplosionRadius((int) radius);
                 creeper.explode();
@@ -500,18 +499,17 @@ public class CustomEggListener implements Listener {
 
     private void startBlindingLightTask(Firework firework) {
         firework
-            .getPersistentDataContainer()
-            .set(BLINDING_LIGHT, PersistentDataType.INTEGER, 1);
+                .getPersistentDataContainer()
+                .set(BLINDING_LIGHT, PersistentDataType.INTEGER, 1);
         Player owner = (Player) firework.getShooter();
 
         new BukkitRunnable() {
             @Override
             public void run() {
                 WeatherManager.instance.queueWeather(
-                    owner.getWorld(),
-                    WeatherManager.WeatherType.STORM,
-                    200L
-                );
+                        owner.getWorld(),
+                        WeatherManager.WeatherType.STORM,
+                        200L);
             }
         }.runTaskLater(plugin, 40L);
 
@@ -527,57 +525,50 @@ public class CustomEggListener implements Listener {
                 World world = loc.getWorld();
                 world.strikeLightningEffect(loc);
 
-                if (!(firework.getShooter() instanceof Player p)) return;
+                if (!(firework.getShooter() instanceof Player p))
+                    return;
                 Team pTeam = SnapshotPvpPlugin.scoreboard.getEntryTeam(
-                    p.getName()
-                );
+                        p.getName());
 
                 for (Entity target : world.getNearbyEntities(
-                    loc,
-                    LightPaladin.BLINDING_LIGHT_RADIUS,
-                    LightPaladin.BLINDING_LIGHT_RADIUS,
-                    LightPaladin.BLINDING_LIGHT_RADIUS
-                )) {
-                    if (
-                        target.equals(p) || target instanceof LightningStrike
-                    ) continue;
+                        loc,
+                        LightPaladin.BLINDING_LIGHT_RADIUS,
+                        LightPaladin.BLINDING_LIGHT_RADIUS,
+                        LightPaladin.BLINDING_LIGHT_RADIUS)) {
+                    if (target.equals(p) || target instanceof LightningStrike)
+                        continue;
 
                     Team targetTeam = SnapshotPvpPlugin.getTeamG(target);
-                    if (pTeam != null && pTeam.equals(targetTeam)) continue;
+                    if (pTeam != null && pTeam.equals(targetTeam))
+                        continue;
 
                     SnapshotPvpPlugin.strikeLightning(target, owner);
 
                     if (target instanceof LivingEntity e) {
                         e.addPotionEffect(
-                            new PotionEffect(
-                                PotionEffectType.GLOWING,
-                                100,
-                                0,
-                                false,
-                                true,
-                                true
-                            )
-                        );
+                                new PotionEffect(
+                                        PotionEffectType.GLOWING,
+                                        100,
+                                        0,
+                                        false,
+                                        true,
+                                        true));
                         e.addPotionEffect(
-                            new PotionEffect(
-                                PotionEffectType.BLINDNESS,
-                                100,
-                                0,
-                                false,
-                                true,
-                                true
-                            )
-                        );
+                                new PotionEffect(
+                                        PotionEffectType.BLINDNESS,
+                                        100,
+                                        0,
+                                        false,
+                                        true,
+                                        true));
                         e.addPotionEffect(
-                            new PotionEffect(
-                                PotionEffectType.LEVITATION,
-                                20,
-                                6,
-                                false,
-                                true,
-                                true
-                            )
-                        );
+                                new PotionEffect(
+                                        PotionEffectType.LEVITATION,
+                                        20,
+                                        6,
+                                        false,
+                                        true,
+                                        true));
                     }
                 }
             }
@@ -586,345 +577,321 @@ public class CustomEggListener implements Listener {
 
     public void startGlobalAggroTask() {
         Bukkit.getScheduler().runTaskTimer(
-            plugin,
-            task -> {
-                for (World world : Bukkit.getWorlds()) {
-                    for (Mob mob : world.getEntitiesByClass(Mob.class)) {
-                        boolean omniscient = mob instanceof Creaking ||
-                            mob.getScoreboardTags().contains(OMNISCIENT_TAG);
-                        if (
-                            !mob.isValid() ||
-                            mob.isDead() ||
-                            (mob instanceof Warden && !omniscient)
-                        ) continue;
+                plugin,
+                task -> {
+                    for (World world : Bukkit.getWorlds()) {
+                        for (Mob mob : world.getEntitiesByClass(Mob.class)) {
+                            boolean omniscient = mob instanceof Creaking ||
+                                    mob.getScoreboardTags().contains(OMNISCIENT_TAG);
+                            if (!mob.isValid() ||
+                                    mob.isDead() ||
+                                    (mob instanceof Warden && !omniscient))
+                                continue;
 
-                        Team mobTeam = SnapshotPvpPlugin.getTeamE(mob);
-                        if (mobTeam == null && !omniscient) continue;
+                            Team mobTeam = SnapshotPvpPlugin.getTeamE(mob);
+                            if (mobTeam == null && !omniscient)
+                                continue;
 
-                        double range = 16;
-                        LivingEntity closestEnemy = null;
-                        double closestDistance = Double.MAX_VALUE;
-                        Iterable<? extends Entity> candidates =
-                            omniscient
-                                ? world.getLivingEntities()
-                                : mob.getNearbyEntities(range, range, range);
-                        for (Entity nearby : candidates) {
-                            if (
-                                !(nearby instanceof LivingEntity target) ||
-                                target.isDead() ||
-                                target == mob
-                            ) continue;
+                            double range = 16;
+                            LivingEntity closestEnemy = null;
+                            double closestDistance = Double.MAX_VALUE;
+                            Iterable<? extends Entity> candidates = omniscient
+                                    ? world.getLivingEntities()
+                                    : mob.getNearbyEntities(range, range, range);
+                            for (Entity nearby : candidates) {
+                                if (!(nearby instanceof LivingEntity target) ||
+                                        target.isDead() ||
+                                        target == mob)
+                                    continue;
 
-                            Team targetTeam = SnapshotPvpPlugin.getTeamG(
-                                target
-                            );
-                            // if (
-                            //     targetTeam == null || targetTeam.equals(mobTeam)
-                            // ) continue;
-                            if (
-                                mobTeam != null &&
-                                mobTeam.equals(targetTeam)
-                            ) continue;
+                                Team targetTeam = SnapshotPvpPlugin.getTeamG(
+                                        target);
+                                // if (
+                                // targetTeam == null || targetTeam.equals(mobTeam)
+                                // ) continue;
+                                if (mobTeam != null &&
+                                        mobTeam.equals(targetTeam))
+                                    continue;
 
-                            double distance = mob
-                                .getLocation()
-                                .distanceSquared(target.getLocation());
-                            if (distance < closestDistance) {
-                                closestDistance = distance;
-                                closestEnemy = target;
+                                double distance = mob
+                                        .getLocation()
+                                        .distanceSquared(target.getLocation());
+                                if (distance < closestDistance) {
+                                    closestDistance = distance;
+                                    closestEnemy = target;
+                                }
                             }
-                        }
 
-                        LivingEntity currentTarget = mob.getTarget();
-                        if (closestEnemy != null) {
-                            if (mob instanceof Creaking creaking &&
-                                closestEnemy instanceof Player player) {
-                                if (
-                                    !creaking.isActive() ||
-                                    !player.equals(currentTarget)
-                                ) creaking.activate(player);
-                            } else if (
-                                currentTarget == null ||
-                                !currentTarget.equals(closestEnemy)
-                            ) mob.setTarget(closestEnemy);
-                        } else if (mob instanceof Creaking creaking) {
-                            if (creaking.isActive() || currentTarget != null) {
-                                creaking.deactivate();
+                            LivingEntity currentTarget = mob.getTarget();
+                            if (closestEnemy != null) {
+                                if (mob instanceof Creaking creaking &&
+                                        closestEnemy instanceof Player player) {
+                                    if (!creaking.isActive() ||
+                                            !player.equals(currentTarget))
+                                        creaking.activate(player);
+                                } else if (currentTarget == null ||
+                                        !currentTarget.equals(closestEnemy))
+                                    mob.setTarget(closestEnemy);
+                            } else if (mob instanceof Creaking creaking) {
+                                if (creaking.isActive() || currentTarget != null) {
+                                    creaking.deactivate();
+                                }
+                            } else if (currentTarget != null) {
+                                Team currentTargetTeam = SnapshotPvpPlugin.getTeamG(
+                                        currentTarget);
+                                if (currentTarget.isDead() ||
+                                        !currentTarget.isValid() ||
+                                        (mobTeam != null &&
+                                                currentTargetTeam != null &&
+                                                currentTargetTeam.equals(mobTeam)))
+                                    mob.setTarget(null);
                             }
-                        } else if (currentTarget != null) {
-                            Team currentTargetTeam = SnapshotPvpPlugin.getTeamG(
-                                currentTarget
-                            );
-                            if (
-                                currentTarget.isDead() ||
-                                !currentTarget.isValid() ||
-                                (mobTeam != null &&
-                                    currentTargetTeam != null &&
-                                    currentTargetTeam.equals(mobTeam))
-                            ) mob.setTarget(null);
                         }
                     }
-                }
-            },
-            0L,
-            10L
-        );
+                },
+                0L,
+                10L);
     }
 
     public void startSlimeDamageTask() {
         Bukkit.getScheduler().runTaskTimer(
-            plugin,
-            task -> {
-                for (World world : Bukkit.getWorlds()) {
-                    Set<Mob> cubes = new HashSet<>();
-                    cubes.addAll(world.getEntitiesByClass(Slime.class));
-                    cubes.addAll(world.getEntitiesByClass(MagmaCube.class));
+                plugin,
+                task -> {
+                    for (World world : Bukkit.getWorlds()) {
+                        Set<Mob> cubes = new HashSet<>();
+                        cubes.addAll(world.getEntitiesByClass(Slime.class));
+                        cubes.addAll(world.getEntitiesByClass(MagmaCube.class));
 
-                    for (Mob slime : cubes) {
-                        if (
-                            !slime.isValid() || slime.isDead() || !slime.hasAI()
-                        ) continue;
+                        for (Mob slime : cubes) {
+                            if (!slime.isValid() || slime.isDead() || !slime.hasAI())
+                                continue;
 
-                        boolean magma = slime instanceof MagmaCube;
-                        int size = magma
-                            ? ((MagmaCube) slime).getSize()
-                            : ((Slime) slime).getSize();
+                            boolean magma = slime instanceof MagmaCube;
+                            int size = magma
+                                    ? ((MagmaCube) slime).getSize()
+                                    : ((Slime) slime).getSize();
 
-                        if (!magma && size <= 1) continue;
+                            if (!magma && size <= 1)
+                                continue;
 
-                        Team slimeTeam = SnapshotPvpPlugin.getTeamE(slime);
-                        if (slimeTeam == null) continue;
+                            Team slimeTeam = SnapshotPvpPlugin.getTeamE(slime);
+                            if (slimeTeam == null)
+                                continue;
 
-                        double damage;
-                        if (
-                            slime
-                                .getPersistentDataContainer()
-                                .has(CUSTOM_DAMAGE, PersistentDataType.FLOAT)
-                        ) {
-                            damage = slime
-                                .getPersistentDataContainer()
-                                .get(CUSTOM_DAMAGE, PersistentDataType.FLOAT);
-                        } else {
-                            var attr = slime.getAttribute(
-                                Attribute.ATTACK_DAMAGE
-                            );
-                            damage = attr != null ? attr.getValue() : size;
-                            if (magma) damage += 2.0;
-                        }
-                        if (damage <= 0) continue;
-
-                        double reach = 0.6 * size;
-                        double reachSq = reach * reach;
-                        double search = reach + 2.0;
-                        Player owner = getOwner(slime);
-                        BoundingBox slimeBox = slime.getBoundingBox();
-
-                        for (Entity nearby : slime.getNearbyEntities(
-                            search,
-                            search,
-                            search
-                        )) {
-                            if (
-                                !(nearby instanceof LivingEntity target)
-                            ) continue;
-                            if (target instanceof Player) continue;
-                            if (
-                                target == slime ||
-                                target.isDead() ||
-                                !target.isValid() ||
-                                target.isInvulnerable()
-                            ) continue;
-
-                            Team targetTeam = SnapshotPvpPlugin.getTeamG(
-                                target
-                            );
-                            if (slimeTeam.equals(targetTeam)) continue;
-
-                            if (
-                                target.getNoDamageTicks() >
-                                target.getMaximumNoDamageTicks() / 2f
-                            ) continue;
-
-                            BoundingBox touchBox = target
-                                .getBoundingBox()
-                                .expand(1.0, 0.5, 1.0);
-                            if (!touchBox.overlaps(slimeBox)) continue;
-
-                            if (
-                                slime
-                                    .getLocation()
-                                    .distanceSquared(target.getLocation()) >=
-                                reachSq
-                            ) continue;
-                            if (!slime.hasLineOfSight(target)) continue;
-
-                            DamageSource.Builder builder = DamageSource.builder(
-                                DamageType.MOB_ATTACK
-                            ).withDirectEntity(slime);
-                            if (owner != null) builder.withCausingEntity(owner);
-
-                            target.damage(damage, builder.build());
-
-                            if (
-                                target.getNoDamageTicks() >
-                                target.getMaximumNoDamageTicks() / 2f
-                            ) {
-                                ThreadLocalRandom r =
-                                    ThreadLocalRandom.current();
-                                slime
-                                    .getWorld()
-                                    .playSound(
-                                        slime.getLocation(),
-                                        Sound.ENTITY_SLIME_ATTACK,
-                                        SoundCategory.HOSTILE,
-                                        1.0f,
-                                        (r.nextFloat() - r.nextFloat()) * 0.2f +
-                                            1.0f
-                                    );
+                            double damage;
+                            if (slime
+                                    .getPersistentDataContainer()
+                                    .has(CUSTOM_DAMAGE, PersistentDataType.FLOAT)) {
+                                damage = slime
+                                        .getPersistentDataContainer()
+                                        .get(CUSTOM_DAMAGE, PersistentDataType.FLOAT);
+                            } else {
+                                var attr = slime.getAttribute(
+                                        Attribute.ATTACK_DAMAGE);
+                                damage = attr != null ? attr.getValue() : size;
+                                if (magma)
+                                    damage += 2.0;
                             }
+                            if (damage <= 0)
+                                continue;
 
+                            double reach = 0.6 * size;
+                            double reachSq = reach * reach;
+                            double search = reach + 2.0;
+                            Player owner = getOwner(slime);
+                            BoundingBox slimeBox = slime.getBoundingBox();
+
+                            for (Entity nearby : slime.getNearbyEntities(
+                                    search,
+                                    search,
+                                    search)) {
+                                if (!(nearby instanceof LivingEntity target))
+                                    continue;
+                                if (target instanceof Player)
+                                    continue;
+                                if (target == slime ||
+                                        target.isDead() ||
+                                        !target.isValid() ||
+                                        target.isInvulnerable())
+                                    continue;
+
+                                Team targetTeam = SnapshotPvpPlugin.getTeamG(
+                                        target);
+                                if (slimeTeam.equals(targetTeam))
+                                    continue;
+
+                                if (target.getNoDamageTicks() > target.getMaximumNoDamageTicks() / 2f)
+                                    continue;
+
+                                BoundingBox touchBox = target
+                                        .getBoundingBox()
+                                        .expand(1.0, 0.5, 1.0);
+                                if (!touchBox.overlaps(slimeBox))
+                                    continue;
+
+                                if (slime
+                                        .getLocation()
+                                        .distanceSquared(target.getLocation()) >= reachSq)
+                                    continue;
+                                if (!slime.hasLineOfSight(target))
+                                    continue;
+
+                                DamageSource.Builder builder = DamageSource.builder(
+                                        DamageType.MOB_ATTACK).withDirectEntity(slime);
+                                if (owner != null)
+                                    builder.withCausingEntity(owner);
+
+                                target.damage(damage, builder.build());
+
+                                if (target.getNoDamageTicks() > target.getMaximumNoDamageTicks() / 2f) {
+                                    ThreadLocalRandom r = ThreadLocalRandom.current();
+                                    slime
+                                            .getWorld()
+                                            .playSound(
+                                                    slime.getLocation(),
+                                                    Sound.ENTITY_SLIME_ATTACK,
+                                                    SoundCategory.HOSTILE,
+                                                    1.0f,
+                                                    (r.nextFloat() - r.nextFloat()) * 0.2f +
+                                                            1.0f);
+                                }
+
+                            }
                         }
                     }
-                }
-            },
-            0L,
-            1L
-        );
+                },
+                0L,
+                1L);
     }
 
     private void startExplosionCountdownTask() {
         Bukkit.getScheduler().runTaskTimer(
-            plugin,
-            task -> {
-                Set<UUID> activeExplosives = new HashSet<>();
-                for (World world : Bukkit.getWorlds()) {
-                    for (Creeper creeper : world.getEntitiesByClass(
-                        Creeper.class
-                    )) {
-                        int fuseTicks = creeper.getFuseTicks();
-                        if (!creeper.isIgnited() && fuseTicks <= 0) continue;
+                plugin,
+                task -> {
+                    Set<UUID> activeExplosives = new HashSet<>();
+                    for (World world : Bukkit.getWorlds()) {
+                        for (Creeper creeper : world.getEntitiesByClass(
+                                Creeper.class)) {
+                            int fuseTicks = creeper.getFuseTicks();
+                            if (!creeper.isIgnited() && fuseTicks <= 0)
+                                continue;
 
-                        updateExplosiveCountdown(
-                            creeper,
-                            Math.max(
-                                0,
-                                creeper.getMaxFuseTicks() - fuseTicks
-                            ),
-                            activeExplosives
-                        );
+                            updateExplosiveCountdown(
+                                    creeper,
+                                    Math.max(
+                                            0,
+                                            creeper.getMaxFuseTicks() - fuseTicks),
+                                    activeExplosives);
+                        }
+
+                        for (SulfurCube cube : world.getEntitiesByClass(
+                                SulfurCube.class)) {
+                            ItemStack body = cube
+                                    .getEquipment()
+                                    .getItem(EquipmentSlot.BODY);
+                            if (body.getType() != Material.TNT)
+                                continue;
+
+                            updateExplosiveCountdown(
+                                    cube,
+                                    Math.max(
+                                            0,
+                                            TNT_CUBE_FUSE_TICKS - cube.getTicksLived()),
+                                    activeExplosives);
+                        }
+
+                        for (TNTPrimed tnt : world.getEntitiesByClass(
+                                TNTPrimed.class)) {
+                            updateExplosiveCountdown(
+                                    tnt,
+                                    Math.max(0, tnt.getFuseTicks()),
+                                    activeExplosives);
+                        }
                     }
 
-                    for (SulfurCube cube : world.getEntitiesByClass(
-                        SulfurCube.class
-                    )) {
-                        ItemStack body = cube
-                            .getEquipment()
-                            .getItem(EquipmentSlot.BODY);
-                        if (body.getType() != Material.TNT) continue;
-
-                        updateExplosiveCountdown(
-                            cube,
-                            Math.max(
-                                0,
-                                TNT_CUBE_FUSE_TICKS - cube.getTicksLived()
-                            ),
-                            activeExplosives
-                        );
+                    for (UUID id : new HashSet<>(explosiveTimerDisplays.keySet())) {
+                        if (!activeExplosives.contains(id)) {
+                            removeExplosiveTimer(id);
+                        }
                     }
-
-                    for (TNTPrimed tnt : world.getEntitiesByClass(
-                        TNTPrimed.class
-                    )) {
-                        updateExplosiveCountdown(
-                            tnt,
-                            Math.max(0, tnt.getFuseTicks()),
-                            activeExplosives
-                        );
-                    }
-                }
-
-                for (UUID id : new HashSet<>(explosiveTimerDisplays.keySet())) {
-                    if (!activeExplosives.contains(id)) {
-                        removeExplosiveTimer(id);
-                    }
-                }
-            },
-            0L,
-            2L
-        );
+                },
+                0L,
+                2L);
     }
 
     private void updateExplosiveCountdown(
-        Entity entity,
-        int remainingTicks,
-        Set<UUID> activeExplosives
-    ) {
+            Entity entity,
+            int remainingTicks,
+            Set<UUID> activeExplosives) {
         UUID id = entity.getUniqueId();
         TextDisplay display = explosiveTimerDisplays.get(id);
         Location displayLocation = entity
-            .getLocation()
-            .add(0, entity.getHeight() + 0.5, 0);
+                .getLocation()
+                .add(0, entity.getHeight() + 0.5, 0);
         if (display == null || !display.isValid()) {
             display = entity
-                .getWorld()
-                .spawn(displayLocation, TextDisplay.class, textDisplay -> {
-                    textDisplay.setBillboard(Display.Billboard.CENTER);
-                    textDisplay.setDefaultBackground(false);
-                    textDisplay.setSeeThrough(true);
-                    textDisplay.setShadowed(true);
-                    textDisplay.setPersistent(false);
-                });
+                    .getWorld()
+                    .spawn(displayLocation, TextDisplay.class, textDisplay -> {
+                        textDisplay.setBillboard(Display.Billboard.CENTER);
+                        textDisplay.setDefaultBackground(false);
+                        textDisplay.setSeeThrough(true);
+                        textDisplay.setShadowed(true);
+                        textDisplay.setPersistent(false);
+                    });
             explosiveTimerDisplays.put(id, display);
         }
         display.text(Component.text(
-            String.format(Locale.ROOT, "%.1fs", remainingTicks / 20.0),
-            NamedTextColor.YELLOW
-        ));
+                String.format(Locale.ROOT, "%.1fs", remainingTicks / 20.0),
+                NamedTextColor.YELLOW));
         display.teleport(displayLocation);
         activeExplosives.add(id);
     }
 
     private void removeExplosiveTimer(UUID id) {
         TextDisplay display = explosiveTimerDisplays.remove(id);
-        if (display != null && display.isValid()) display.remove();
+        if (display != null && display.isValid())
+            display.remove();
     }
 
     @EventHandler
     public void onWardenAnger(WardenAngerChangeEvent event) {
         Warden warden = event.getEntity();
         Entity target = event.getTarget();
-        if (target == null) return;
+        if (target == null)
+            return;
 
         Team wardenTeam = SnapshotPvpPlugin.getTeamE(warden);
         Team targetTeam = SnapshotPvpPlugin.getTeamG(target);
 
-        if (wardenTeam == null || !wardenTeam.equals(targetTeam)) return;
+        if (wardenTeam == null || !wardenTeam.equals(targetTeam))
+            return;
         event.setCancelled(true);
     }
 
     @EventHandler
     public void onWardenDarkness(EntityPotionEffectEvent event) {
-        if (!(event.getEntity() instanceof LivingEntity victim)) return;
+        if (!(event.getEntity() instanceof LivingEntity victim))
+            return;
 
         PotionEffect newEffect = event.getNewEffect();
-        if (
-            newEffect == null ||
-            !newEffect.getType().equals(PotionEffectType.DARKNESS)
-        ) return;
+        if (newEffect == null ||
+                !newEffect.getType().equals(PotionEffectType.DARKNESS))
+            return;
 
-        if (event.getCause() != EntityPotionEffectEvent.Cause.WARDEN) return;
+        if (event.getCause() != EntityPotionEffectEvent.Cause.WARDEN)
+            return;
 
         Team victimTeam = SnapshotPvpPlugin.getTeamG(victim);
-        if (victimTeam == null) return;
+        if (victimTeam == null)
+            return;
 
         boolean hasEnemyWardenNearby = false;
         for (Warden warden : victim
-            .getWorld()
-            .getNearbyEntitiesByType(
-                Warden.class,
-                victim.getLocation(),
-                20.0
-            )) {
+                .getWorld()
+                .getNearbyEntitiesByType(
+                        Warden.class,
+                        victim.getLocation(),
+                        20.0)) {
             Team wardenTeam = SnapshotPvpPlugin.getTeamE(warden);
             if (wardenTeam != null && !wardenTeam.equals(victimTeam)) {
                 hasEnemyWardenNearby = true;
@@ -932,62 +899,69 @@ public class CustomEggListener implements Listener {
             }
         }
 
-        if (hasEnemyWardenNearby) return;
+        if (hasEnemyWardenNearby)
+            return;
         event.setCancelled(true);
     }
 
     @EventHandler
     public void onPlayerDeath(PlayerDeathEvent event) {
         Component currentMsg = event.deathMessage();
-        if (currentMsg == null) return;
+        if (currentMsg == null)
+            return;
 
         String rawText = PlainTextComponentSerializer.plainText().serialize(
-            currentMsg
-        );
-        if (rawText.equals("death.attack.explosion.item")) {
-            Player victim = event.getEntity();
-            EntityDamageEvent lastDamage = victim.getLastDamageCause();
+                currentMsg);
+        // Vanilla has no translation for this key, so it shows up raw.
+        if (!rawText.equals("death.attack.explosion.item"))
+            return;
 
-            if (
-                lastDamage instanceof EntityDamageByEntityEvent damageEvent
-            ) if (damageEvent.getDamager() instanceof Creeper creeper) {
-                Player owner = getOwner(creeper);
-                if (owner == null) return;
+        Player victim = event.getEntity();
+        EntityDamageEvent lastDamage = victim.getLastDamageCause();
+        if (!(lastDamage instanceof EntityDamageByEntityEvent damageEvent))
+            return;
 
-                ItemStack item = owner.getItemInHand();
-                Component customMsg = Component.text()
-                    .append(
-                        victim
-                            .displayName()
-                            .hoverEvent(victim.asHoverEvent())
-                            .color(SnapshotPvpPlugin.getTeamColor(victim))
-                    )
-                    .append(
-                        Component.text(
-                            " was blown up by ",
-                            NamedTextColor.WHITE
-                        )
-                    )
-                    .append(
+        // Whoever the explosion was attributed to (onEntityDamage re-attributes
+        // owned explosions to their owner), falling back to the owner tag on the
+        // damager itself. Covers creepers, TNT, and anything else with an owner.
+        Player owner = damageEvent.getDamageSource().getCausingEntity() instanceof Player causing
+                ? causing
+                : getOwner(damageEvent.getDamager());
+        if (owner == null)
+            return;
+
+        ItemStack item = owner.getInventory().getItemInMainHand();
+
+        Component victimName = victim
+                .displayName()
+                .hoverEvent(victim.asHoverEvent())
+                .color(SnapshotPvpPlugin.getTeamColor(victim));
+
+        Component customMsg;
+
+        customMsg = Component.text()
+                .append(victimName)
+                .append(
+                        Component.text(" was blown up by ", NamedTextColor.WHITE))
+                .append(
                         owner
-                            .displayName()
-                            .hoverEvent(owner.asHoverEvent())
-                            .color(SnapshotPvpPlugin.getTeamColor(owner))
-                    )
-                    .append(Component.text(" using ", NamedTextColor.WHITE))
-                    .append(item.displayName().hoverEvent(item.asHoverEvent()))
-                    .build();
+                                .displayName()
+                                .hoverEvent(owner.asHoverEvent())
+                                .color(SnapshotPvpPlugin.getTeamColor(owner)))
+                .build();
 
-                event.deathMessage(customMsg);
-            }
+        if (!item.getType().isAir()) {
+            customMsg = customMsg
+                    .append(Component.text(" using ", NamedTextColor.WHITE))
+                    .append(item.displayName().hoverEvent(item.asHoverEvent()));
         }
+
+        event.deathMessage(customMsg);
     }
 
     @EventHandler
     public void onEntityTransform(EntityTransformEvent e) {
-        if (
-            e.getTransformReason() == EntityTransformEvent.TransformReason.SPLIT
-        ) {
+        if (e.getTransformReason() == EntityTransformEvent.TransformReason.SPLIT) {
             if (CustomEggListener.getOwner(e.getEntity()) != null) {
                 e.setCancelled(true);
             }
