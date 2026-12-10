@@ -170,12 +170,14 @@ public class Tactician extends ManaKit {
         int killstreak = SnapshotPvpPlugin.getPlayerScore(
                 player,
                 "dummyKillstreak");
+        int arrows = SnapshotPvpPlugin.countInv(player, Material.ARROW);
         player.sendActionBar(
                 Component.text("Arrow: ", NamedTextColor.GREEN)
                         .append(
                                 Component.text(
-                                        SnapshotPvpPlugin.countInv(player, Material.ARROW) +
-                                                "/1",
+                                        arrows > 0 ? arrowTicks + "/" + ARROW_RESTOCK_TICKS
+                                                : arrows +
+                                                        "/1",
                                         NamedTextColor.WHITE))
                         .append(Component.text("  |  ", NamedTextColor.GRAY))
                         .append(Component.text("Airstrike: ", NamedTextColor.GOLD))
@@ -324,7 +326,8 @@ public class Tactician extends ManaKit {
                 }
 
                 if (ticks >= SULFUR_TNT_FUSE_TICKS) {
-                    if (cube.isValid()) cube.remove();
+                    if (cube.isValid())
+                        cube.remove();
                     TNTPrimed tnt = (TNTPrimed) lastLocation
                             .getWorld()
                             .spawnEntity(lastLocation, EntityType.TNT);

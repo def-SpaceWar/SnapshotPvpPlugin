@@ -94,7 +94,7 @@ public class EnchantmentListener implements Listener {
     private final Map<UUID, Boolean> lastJumpInput = new HashMap<>();
 
     private final Map<UUID, BukkitTask> homingTasks = new HashMap<>();
-    private static final double HOMING_RANGE_PER_LEVEL = 12.0;
+    private static final double HOMING_RANGE_PER_LEVEL = 16.0;
 
     private static final double EXPLOSIVE_IMPACT_DAMAGE_PER_POWER = 14.0;
     private static final float EXPLOSIVE_IMPACT_MIN_POWER = 0.1f;
