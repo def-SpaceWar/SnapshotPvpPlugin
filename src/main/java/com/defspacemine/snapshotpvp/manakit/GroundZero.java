@@ -48,8 +48,8 @@ public class GroundZero extends ManaKit {
     private static final double LEAP_SPEED = 2.0; // same for both jump items
     private static final double LEAP_MIN_UP = 0.4; // min upward tilt so you always lift off
     // Takeoff explosion: bigger the higher above the ground you are.
-    private static final float TAKEOFF_BLAST_MIN = 1f;
-    private static final float TAKEOFF_BLAST_MAX = 4f;
+    private static final float TAKEOFF_BLAST_MIN = 0f;
+    private static final float TAKEOFF_BLAST_MAX = 3f;
     private static final double TAKEOFF_BLAST_MAX_HEIGHT = 6.0; // blocks up = max size
     // Landing explosion: bigger the longer you were in the air.
     private static final float LANDING_BLAST_MIN = 3f;
