@@ -79,7 +79,7 @@ public class GroundZero extends ManaKit {
     private final ItemStack explosiveJumpItem;
 
     public GroundZero() {
-        super("ground_zero", "Ground Zero", "[Mobility / Explosives]", 2);
+        super("ground_zero", "Ground Zero", "[Melee Assassin]", 0);
 
         leapItem = new ItemStack(Material.SLIME_BALL);
         {
