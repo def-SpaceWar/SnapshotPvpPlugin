@@ -61,33 +61,31 @@ public class DevilHunter extends ManaKit {
     private static final int TRANSFORM_PARTICLE_MIN_INTERVAL = 8;
     private static final int TRANSFORM_PARTICLE_MAX_INTERVAL = 40;
     private static final Particle.DustOptions DEVIL_DUST = new Particle.DustOptions(
-        Color.fromRGB(0x5A0000),
-        1.4f
-    );
+            Color.fromRGB(0x5A0000),
+            1.4f);
 
-    // --- Transformation attribute modifiers (all under the defspacemine namespace) ---
+    // --- Transformation attribute modifiers (all under the defspacemine namespace)
+    // ---
     private record Mod(
-        Attribute attribute,
-        String name,
-        double amount,
-        AttributeModifier.Operation operation
-    ) {}
+            Attribute attribute,
+            String name,
+            double amount,
+            AttributeModifier.Operation operation) {
+    }
 
     private static final List<Mod> TRANSFORMATION_MODS = List.of(
-        // +50% size
-        new Mod(Attribute.SCALE, "scale", 0.5, AttributeModifier.Operation.ADD_SCALAR),
-        // +1000% mining speed (x11)
-        new Mod(Attribute.BLOCK_BREAK_SPEED, "mining_speed", 10.0, AttributeModifier.Operation.ADD_SCALAR),
-        // +50% attack reach
-        new Mod(Attribute.ENTITY_INTERACTION_RANGE, "attack_reach", 0.5, AttributeModifier.Operation.ADD_SCALAR),
-        // +100% jump power
-        new Mod(Attribute.JUMP_STRENGTH, "jump_strength", 1.0, AttributeModifier.Operation.ADD_SCALAR),
-        // -20% movement speed
-        new Mod(Attribute.MOVEMENT_SPEED, "movement_speed", -0.2, AttributeModifier.Operation.MULTIPLY_SCALAR_1),
-        // -50% air drag and friction
-        new Mod(Attribute.AIR_DRAG_MODIFIER, "air_drag", -0.5, AttributeModifier.Operation.ADD_SCALAR),
-        new Mod(Attribute.FRICTION_MODIFIER, "friction", -0.5, AttributeModifier.Operation.ADD_SCALAR)
-    );
+            new Mod(Attribute.SCALE, "scale", 0.5, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.BLOCK_BREAK_SPEED, "mining_speed", 100.0, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.ENTITY_INTERACTION_RANGE, "attack_reach", 0.5, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.JUMP_STRENGTH, "jump_strength", 2.0, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.MOVEMENT_SPEED, "movement_speed", 1, AttributeModifier.Operation.MULTIPLY_SCALAR_1),
+            new Mod(Attribute.AIR_DRAG_MODIFIER, "air_drag", -0.7, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.FRICTION_MODIFIER, "friction", -0.7, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.GRAVITY, "gravity", -0.02, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.ARMOR, "armor", 20, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.ARMOR_TOUGHNESS, "armor_toughness", 20, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.FALL_DAMAGE_MULTIPLIER, "fall_damage_multiplier", -100, AttributeModifier.Operation.ADD_SCALAR)
+        );
 
     // --- Per-player state ---
     private final NamespacedKey hitCounter = ManaKitListener.MANA_KIT_DATA0;
@@ -96,15 +94,13 @@ public class DevilHunter extends ManaKit {
     private final NamespacedKey transformTicks = ManaKitListener.MANA_KIT_DATA3;
     private final NamespacedKey rampInTicks = ManaKitListener.MANA_KIT_DATA4;
     private static final NamespacedKey TRANSFORM_PARTICLE_COOLDOWN = new NamespacedKey(
-        "defspacemine",
-        "devil_transform_particle_cooldown"
-    );
+            "defspacemine",
+            "devil_transform_particle_cooldown");
 
     // --- Item tagging ---
     private static final NamespacedKey ITEM_KEY = new NamespacedKey(
-        "defspacemine",
-        "devil_hunter_item"
-    );
+            "defspacemine",
+            "devil_hunter_item");
     private static final String TRANSFORMATION = "transformation";
 
     private final ItemStack transformationItem;
@@ -116,17 +112,14 @@ public class DevilHunter extends ManaKit {
         ItemMeta meta = transformationItem.getItemMeta();
         meta.addEnchant(Enchantment.VANISHING_CURSE, 1, true);
         meta.setDisplayName(
-            ChatColor.DARK_RED + "" + ChatColor.BOLD + "Devil Transformation"
-        );
+                ChatColor.DARK_RED + "" + ChatColor.BOLD + "Devil Transformation");
         meta.setLore(
-            List.of(
-                ChatColor.GRAY + "Right-click to transform for 20 seconds.",
-                ChatColor.GRAY + "Bigger, stronger, and every block you break explodes."
-            )
-        );
+                List.of(
+                        ChatColor.GRAY + "Right-click to transform for 20 seconds.",
+                        ChatColor.GRAY + "Bigger, stronger, and every block you break explodes."));
         meta
-            .getPersistentDataContainer()
-            .set(ITEM_KEY, PersistentDataType.STRING, TRANSFORMATION);
+                .getPersistentDataContainer()
+                .set(ITEM_KEY, PersistentDataType.STRING, TRANSFORMATION);
         transformationItem.setItemMeta(meta);
     }
 
@@ -163,7 +156,7 @@ public class DevilHunter extends ManaKit {
 
     @Override
     public void onLeaveCombat(Player p) {
-        removeTagged(p, TRANSFORMATION);
+        SnapshotPvpPlugin.clearInv(p, transformationItem);
         SnapshotPvpPlugin.clearInv(p, Material.ENDER_PEARL);
         SnapshotPvpPlugin.clearInv(p, Material.ARROW);
         resetKit(p);
@@ -181,30 +174,31 @@ public class DevilHunter extends ManaKit {
 
         int killstreak = SnapshotPvpPlugin.getPlayerScore(p, "dummyKillstreak");
         int hits = Math.min(
-            pdc.getOrDefault(hitCounter, PersistentDataType.INTEGER, 0),
-            HITS_PER_PEARL
-        );
+                pdc.getOrDefault(hitCounter, PersistentDataType.INTEGER, 0),
+                HITS_PER_PEARL);
         int arrowC = pdc.getOrDefault(arrowCounter, PersistentDataType.INTEGER, 0);
         int kills = Math.min(
-            pdc.getOrDefault(killCounter, PersistentDataType.INTEGER, 0),
-            KILLS_PER_TRANSFORM
-        );
+                pdc.getOrDefault(killCounter, PersistentDataType.INTEGER, 0),
+                KILLS_PER_TRANSFORM);
         int transformLeft = pdc.getOrDefault(transformTicks, PersistentDataType.INTEGER, 0);
 
         // Killstreak: 1 = Strength I, 2 = + Regeneration I, 3 = + Haste I
-        if (killstreak >= 1) p.addPotionEffect(
-            new PotionEffect(PotionEffectType.STRENGTH, 100, 0)
-        );
-        if (killstreak >= 2) p.addPotionEffect(
-            new PotionEffect(PotionEffectType.REGENERATION, 100, 0)
-        );
-        if (killstreak >= 3) p.addPotionEffect(
-            new PotionEffect(PotionEffectType.HASTE, 100, 0)
-        );
+        if (killstreak >= 1)
+            p.addPotionEffect(
+                    new PotionEffect(PotionEffectType.STRENGTH, 100, 0));
+        if (killstreak >= 2 && p.getPotionEffect(PotionEffectType.REGENERATION) == null)
+            p.addPotionEffect(
+                    new PotionEffect(PotionEffectType.REGENERATION, -1, 0));
+        if (killstreak >= 3)
+            p.addPotionEffect(
+                    new PotionEffect(PotionEffectType.HASTE, 100, 0));
 
         // Ender pearl: every 10 attacks, never more than one held.
         // A full charge is banked while you're still holding one.
-        if (hits >= HITS_PER_PEARL && !inv.contains(Material.ENDER_PEARL)) {
+        if (
+            hits >= HITS_PER_PEARL &&
+            SnapshotPvpPlugin.countInv(p, Material.ENDER_PEARL) == 0
+        ) {
             inv.addItem(new ItemStack(Material.ENDER_PEARL));
             playItemGainFeedback(p);
             hits = 0;
@@ -212,19 +206,19 @@ public class DevilHunter extends ManaKit {
         pdc.set(hitCounter, PersistentDataType.INTEGER, hits);
 
         // Arrow: the 120-tick timer only runs while you have no arrow.
-        boolean hasArrow = inv.contains(Material.ARROW);
-        if (hasArrow) {
-            arrowC = 0;
-        } else if (++arrowC >= ARROW_INTERVAL) {
+        if (++arrowC >= ARROW_INTERVAL) {
+            SnapshotPvpPlugin.clearInv(p, Material.ARROW);
             inv.addItem(new ItemStack(Material.ARROW));
             playItemGainFeedback(p);
-            hasArrow = true;
             arrowC = 0;
         }
         pdc.set(arrowCounter, PersistentDataType.INTEGER, arrowC);
 
         // Devil Transformation: every 2 kills, never more than one held.
-        boolean hasTransformItem = hasTagged(p, TRANSFORMATION);
+        boolean hasTransformItem = SnapshotPvpPlugin.countInv(
+            p,
+            transformationItem
+        ) > 0;
         if (kills >= KILLS_PER_TRANSFORM && !hasTransformItem) {
             inv.addItem(transformationItem.clone());
             playItemGainFeedback(p);
@@ -249,10 +243,9 @@ public class DevilHunter extends ManaKit {
                     rampIn++;
                     pdc.set(rampInTicks, PersistentDataType.INTEGER, rampIn);
                     p.getWorld().spawnParticle(
-                        Particle.FLAME,
-                        p.getLocation().add(0, 1, 0),
-                        6, 0.5, 0.8, 0.5, 0.03
-                    );
+                            Particle.FLAME,
+                            p.getLocation().add(0, 1, 0),
+                            6, 0.5, 0.8, 0.5, 0.03);
                 }
                 // Only touch the attributes while they're actually changing.
                 if (rampingIn || transformLeft <= RAMP_OUT_TICKS) {
@@ -261,81 +254,69 @@ public class DevilHunter extends ManaKit {
             }
         }
 
-        if (
-            (hasTransformItem || transformLeft > 0) &&
-            p.getWorld().getGameTime() % 10 == 0
-        ) {
+        if ((hasTransformItem || transformLeft > 0) &&
+                p.getWorld().getGameTime() % 10 == 0) {
             p.getWorld().spawnParticle(
-                Particle.DUST,
-                p.getLocation().add(0, 1, 0),
-                2,
-                0.25,
-                0.35,
-                0.25,
-                0,
-                DEVIL_DUST
-            );
+                    Particle.DUST,
+                    p.getLocation().add(0, 1, 0),
+                    2,
+                    0.25,
+                    0.35,
+                    0.25,
+                    0,
+                    DEVIL_DUST);
         }
 
         String sep = ChatColor.GRAY + "  |  ";
         StringBuilder bar = new StringBuilder();
         if (transformLeft > 0) {
             bar
-                .append(ChatColor.RED)
-                .append(ChatColor.BOLD)
-                .append("Devil Form: ")
-                .append(ChatColor.WHITE)
-                .append(String.format(Locale.ROOT, "%.1fs", transformLeft / 20.0))
-                .append(sep);
+                    .append(ChatColor.RED)
+                    .append(ChatColor.BOLD)
+                    .append("Devil Form: ")
+                    .append(ChatColor.WHITE)
+                    .append(String.format(Locale.ROOT, "%.1fs", transformLeft / 20.0))
+                    .append(sep);
         }
         bar
-            .append(ChatColor.AQUA)
-            .append("Pearl: ")
-            .append(ChatColor.WHITE)
-            .append(hits)
-            .append("/")
-            .append(HITS_PER_PEARL)
-            .append(sep)
-            .append(ChatColor.YELLOW)
-            .append("Arrow: ")
-            .append(ChatColor.WHITE)
-            .append(hasArrow ? ARROW_INTERVAL : arrowC)
-            .append("/")
-            .append(ARROW_INTERVAL)
-            .append(sep)
-            .append(ChatColor.DARK_RED)
-            .append("Devil: ")
-            .append(
-                hasTransformItem
-                    ? ChatColor.GOLD + "READY"
-                    : ChatColor.WHITE + "" + kills + "/" + KILLS_PER_TRANSFORM
-            )
-            .append(sep)
-            .append(ChatColor.RED)
-            .append("Killstreak: ")
-            .append(ChatColor.WHITE)
-            .append(killstreak)
-            .append("/")
-            .append(MAX_KILLSTREAK_TIER);
+                .append(ChatColor.AQUA)
+                .append("Pearl: ")
+                .append(ChatColor.WHITE)
+                .append(hits)
+                .append("/")
+                .append(HITS_PER_PEARL)
+                .append(sep)
+                .append(ChatColor.YELLOW)
+                .append("Arrow: ")
+                .append(ChatColor.WHITE)
+                .append(arrowC)
+                .append("/")
+                .append(ARROW_INTERVAL)
+                .append(sep)
+                .append(ChatColor.DARK_RED)
+                .append("Devil: ")
+                .append(
+                        hasTransformItem
+                                ? ChatColor.GOLD + "READY"
+                                : ChatColor.WHITE + "" + kills + "/" + KILLS_PER_TRANSFORM)
+                .append(sep)
+                .append(ChatColor.RED)
+                .append("Killstreak: ")
+                .append(ChatColor.WHITE)
+                .append(killstreak)
+                .append("/")
+                .append(MAX_KILLSTREAK_TIER);
         p.sendActionBar(bar.toString());
     }
 
     @Override
     public void onDamageDealt(Player p, EntityDamageByEntityEvent e) {
-        if (!ManaKit.isPlayerOrFighterTarget(e.getEntity())) return;
-        DamageType type = e.getDamageSource().getDamageType();
-        // Our own block-break explosions must not count as attacks.
-        if (
-            type == DamageType.MOB_ATTACK ||
-            type == DamageType.EXPLOSION ||
-            type == DamageType.PLAYER_EXPLOSION
-        ) return;
+        if (!ManaKit.isPlayerOrFighterTarget(e.getEntity()))
+            return;
 
-        // Arrows hurt more the lower the target's health is (up to +50%).
-        if (
-            e.getDamager() instanceof AbstractArrow &&
-            e.getEntity() instanceof LivingEntity victim
-        ) {
+        DamageType type = e.getDamageSource().getDamageType();
+        if (type == DamageType.ARROW && e.getEntity() instanceof LivingEntity victim) {
+            // Arrows hurt more the lower the target's health is (up to +50%).
             AttributeInstance maxHealthAttr = victim.getAttribute(Attribute.MAX_HEALTH);
             double maxHealth = maxHealthAttr != null ? maxHealthAttr.getValue() : 20.0;
             double missing = Math.max(0.0, Math.min(1.0, 1.0 - victim.getHealth() / maxHealth));
@@ -343,11 +324,9 @@ public class DevilHunter extends ManaKit {
         }
 
         PersistentDataContainer pdc = p.getPersistentDataContainer();
-        pdc.set(
-            hitCounter,
-            PersistentDataType.INTEGER,
-            pdc.getOrDefault(hitCounter, PersistentDataType.INTEGER, 0) + 1
-        );
+        pdc.set(hitCounter,
+                PersistentDataType.INTEGER,
+                pdc.getOrDefault(hitCounter, PersistentDataType.INTEGER, 0) + 1);
     }
 
     @Override
@@ -355,22 +334,22 @@ public class DevilHunter extends ManaKit {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         int kills = pdc.getOrDefault(killCounter, PersistentDataType.INTEGER, 0) + 1;
         pdc.set(
-            killCounter,
-            PersistentDataType.INTEGER,
-            Math.min(kills, KILLS_PER_TRANSFORM)
-        );
+                killCounter,
+                PersistentDataType.INTEGER,
+                Math.min(kills, KILLS_PER_TRANSFORM));
     }
 
     @Override
     public void onInteract(Player p, PlayerInteractEvent e) {
-        if (
-            e.getAction() != Action.RIGHT_CLICK_AIR &&
-            e.getAction() != Action.RIGHT_CLICK_BLOCK
-        ) return;
+        if (e.getAction() != Action.RIGHT_CLICK_AIR &&
+                e.getAction() != Action.RIGHT_CLICK_BLOCK)
+            return;
 
         EquipmentSlot hand = e.getHand();
-        if (hand == null) return;
-        if (!TRANSFORMATION.equals(getItemType(p.getInventory().getItem(hand)))) return;
+        if (hand == null)
+            return;
+        if (!TRANSFORMATION.equals(getItemType(p.getInventory().getItem(hand))))
+            return;
 
         e.setCancelled(true);
         p.getInventory().setItem(hand, null); // single-use
@@ -380,14 +359,14 @@ public class DevilHunter extends ManaKit {
     @Override
     public void onBlockBreak(Player p, BlockBreakEvent e) {
         int left = p
-            .getPersistentDataContainer()
-            .getOrDefault(transformTicks, PersistentDataType.INTEGER, 0);
-        if (left <= 0) return;
+                .getPersistentDataContainer()
+                .getOrDefault(transformTicks, PersistentDataType.INTEGER, 0);
+        if (left <= 0)
+            return;
         explode(
-            p,
-            e.getBlock().getLocation().add(0.5, 0.5, 0.5),
-            BLOCK_BREAK_EXPLOSION_POWER
-        );
+                p,
+                e.getBlock().getLocation().add(0.5, 0.5, 0.5),
+                BLOCK_BREAK_EXPLOSION_POWER);
     }
 
     private void startTransformation(Player p) {
@@ -399,8 +378,7 @@ public class DevilHunter extends ManaKit {
         updateModifiers(p, TRANSFORM_TICKS, rampIn);
 
         p.addPotionEffect(
-            new PotionEffect(PotionEffectType.GLOWING, TRANSFORM_TICKS + 5, 0, false, false, true)
-        );
+                new PotionEffect(PotionEffectType.GLOWING, TRANSFORM_TICKS + 5, 0, false, false, true));
 
         Location loc = p.getLocation();
         p.getWorld().spawnParticle(Particle.FLAME, loc.clone().add(0, 1, 0), 60, 0.6, 0.8, 0.6, 0.05);
@@ -412,30 +390,28 @@ public class DevilHunter extends ManaKit {
     private void spawnTransformationParticles(Player p, int ticksLeft) {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         int cooldown = pdc.getOrDefault(
-            TRANSFORM_PARTICLE_COOLDOWN,
-            PersistentDataType.INTEGER,
-            0
-        );
-        if (cooldown > 0) cooldown--;
+                TRANSFORM_PARTICLE_COOLDOWN,
+                PersistentDataType.INTEGER,
+                0);
+        if (cooldown > 0)
+            cooldown--;
 
         if (cooldown == 0) {
             p.getWorld().spawnParticle(
-                Particle.DUST,
-                p.getLocation().add(0, 1, 0),
-                24,
-                0.5,
-                0.7,
-                0.5,
-                0.03,
-                DEVIL_DUST
-            );
+                    Particle.DUST,
+                    p.getLocation().add(0, 1, 0),
+                    24,
+                    0.5,
+                    0.7,
+                    0.5,
+                    0.03,
+                    DEVIL_DUST);
 
             double progress = 1.0 - ticksLeft / (double) TRANSFORM_TICKS;
             int interval = TRANSFORM_PARTICLE_MIN_INTERVAL +
-                (int) Math.round(
-                    (TRANSFORM_PARTICLE_MAX_INTERVAL - TRANSFORM_PARTICLE_MIN_INTERVAL) *
-                    progress
-                );
+                    (int) Math.round(
+                            (TRANSFORM_PARTICLE_MAX_INTERVAL - TRANSFORM_PARTICLE_MIN_INTERVAL) *
+                                    progress);
             int minInterval = Math.max(TRANSFORM_PARTICLE_MIN_INTERVAL, interval - 3);
             cooldown = ThreadLocalRandom.current().nextInt(minInterval, interval + 4);
         }
@@ -456,29 +432,31 @@ public class DevilHunter extends ManaKit {
 
         for (Mod mod : TRANSFORMATION_MODS) {
             AttributeInstance instance = p.getAttribute(mod.attribute());
-            if (instance == null) continue;
+            if (instance == null)
+                continue;
             NamespacedKey key = modifierKey(mod);
             instance.removeModifier(key); // modifiers are immutable: swap in a new one
-            // Transient: never saved to the player's data, so a disconnect can't leave it stuck.
+            // Transient: never saved to the player's data, so a disconnect can't leave it
+            // stuck.
             instance.addTransientModifier(
-                new AttributeModifier(key, mod.amount() * factor, mod.operation())
-            );
+                    new AttributeModifier(key, mod.amount() * factor, mod.operation()));
         }
     }
 
     private void endTransformation(Player p) {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
-        boolean wasActive =
-            pdc.getOrDefault(transformTicks, PersistentDataType.INTEGER, 0) > 0;
+        boolean wasActive = pdc.getOrDefault(transformTicks, PersistentDataType.INTEGER, 0) > 0;
 
         for (Mod mod : TRANSFORMATION_MODS) {
             AttributeInstance instance = p.getAttribute(mod.attribute());
-            if (instance != null) instance.removeModifier(modifierKey(mod));
+            if (instance != null)
+                instance.removeModifier(modifierKey(mod));
         }
         pdc.set(transformTicks, PersistentDataType.INTEGER, 0);
         pdc.set(rampInTicks, PersistentDataType.INTEGER, 0);
         pdc.remove(TRANSFORM_PARTICLE_COOLDOWN);
-        if (wasActive) p.removePotionEffect(PotionEffectType.GLOWING);
+        if (wasActive)
+            p.removePotionEffect(PotionEffectType.GLOWING);
     }
 
     private NamespacedKey modifierKey(Mod mod) {
@@ -492,31 +470,18 @@ public class DevilHunter extends ManaKit {
         tnt.setYield(power);
         tnt.setIsIncendiary(false);
         tnt
-            .getPersistentDataContainer()
-            .set(CustomEggListener.CUSTOM_DAMAGE_MULTIPLIER, PersistentDataType.FLOAT, 1f);
+                .getPersistentDataContainer()
+                .set(CustomEggListener.CUSTOM_DAMAGE_MULTIPLIER, PersistentDataType.FLOAT, 1f);
         CustomEggListener.injectOwner(tnt, p);
     }
 
     private String getItemType(ItemStack item) {
-        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return null;
+        if (item == null || item.getType().isAir() || !item.hasItemMeta())
+            return null;
         return item
-            .getItemMeta()
-            .getPersistentDataContainer()
-            .get(ITEM_KEY, PersistentDataType.STRING);
+                .getItemMeta()
+                .getPersistentDataContainer()
+                .get(ITEM_KEY, PersistentDataType.STRING);
     }
 
-    private boolean hasTagged(Player p, String itemType) {
-        PlayerInventory inv = p.getInventory();
-        for (int i = 0; i < inv.getSize(); i++) {
-            if (itemType.equals(getItemType(inv.getItem(i)))) return true;
-        }
-        return false;
-    }
-
-    private void removeTagged(Player p, String itemType) {
-        PlayerInventory inv = p.getInventory();
-        for (int i = 0; i < inv.getSize(); i++) {
-            if (itemType.equals(getItemType(inv.getItem(i)))) inv.setItem(i, null);
-        }
-    }
 }

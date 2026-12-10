@@ -21,7 +21,6 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -148,8 +147,8 @@ public class GroundZero extends ManaKit {
 
     @Override
     public void onLeaveCombat(Player p) {
-        removeTagged(p, LEAP);
-        removeTagged(p, EXPLOSIVE_JUMP);
+        SnapshotPvpPlugin.clearInv(p, leapItem);
+        SnapshotPvpPlugin.clearInv(p, explosiveJumpItem);
         SnapshotPvpPlugin.clearInv(p, Material.ENDER_PEARL);
         resetKit(p);
     }
@@ -191,7 +190,7 @@ public class GroundZero extends ManaKit {
 
         // Every 7 hits: Giant Leap (replaces any unused one, never stacks)
         if (hits >= HITS_PER_LEAP) {
-            removeTagged(p, LEAP);
+            SnapshotPvpPlugin.clearInv(p, leapItem);
             p.getInventory().addItem(leapItem.clone());
             playItemGainFeedback(p);
             hits = 0;
@@ -298,7 +297,7 @@ public class GroundZero extends ManaKit {
     @Override
     public void onKill(Player p, EntityDeathEvent e) {
         // Already holding one: don't give another.
-        if (hasTagged(p, EXPLOSIVE_JUMP)) return;
+        if (SnapshotPvpPlugin.countInv(p, explosiveJumpItem) > 0) return;
         p.getInventory().addItem(explosiveJumpItem.clone());
         playItemGainFeedback(p);
     }
@@ -417,21 +416,4 @@ public class GroundZero extends ManaKit {
             .get(ITEM_KEY, PersistentDataType.STRING);
     }
 
-    private boolean hasTagged(Player p, String itemType) {
-        PlayerInventory inv = p.getInventory();
-        for (int i = 0; i < inv.getSize(); i++) {
-            if (itemType.equals(getItemType(inv.getItem(i)))) return true;
-        }
-        return false;
-    }
-
-    /** Removes only our tagged items, so same-material shulker items survive. */
-    private void removeTagged(Player p, String itemType) {
-        PlayerInventory inv = p.getInventory();
-        for (int i = 0; i < inv.getSize(); i++) {
-            if (itemType.equals(getItemType(inv.getItem(i)))) {
-                inv.setItem(i, null);
-            }
-        }
-    }
 }
