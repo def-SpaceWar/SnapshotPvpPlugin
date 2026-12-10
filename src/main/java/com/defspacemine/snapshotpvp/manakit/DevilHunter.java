@@ -1,7 +1,6 @@
 package com.defspacemine.snapshotpvp.manakit;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.bukkit.ChatColor;
@@ -16,7 +15,6 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
-import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -50,7 +48,7 @@ public class DevilHunter extends ManaKit {
     private static final int HITS_PER_PEARL = 10;
     private static final int ARROW_INTERVAL = 120; // ticks
     private static final int KILLS_PER_TRANSFORM = 2;
-    private static final int TRANSFORM_TICKS = 20 * 20; // 20 seconds
+    private static final int TRANSFORM_TICKS = 50 * 20; // 20 seconds
     private static final int MAX_KILLSTREAK_TIER = 3;
     private static final double ARROW_MAX_LOW_HEALTH_BONUS = 0.5; // +50% at ~0 hp
     private static final float BLOCK_BREAK_EXPLOSION_POWER = 2f;
@@ -82,10 +80,8 @@ public class DevilHunter extends ManaKit {
             new Mod(Attribute.AIR_DRAG_MODIFIER, "air_drag", -0.7, AttributeModifier.Operation.ADD_SCALAR),
             new Mod(Attribute.FRICTION_MODIFIER, "friction", -0.7, AttributeModifier.Operation.ADD_SCALAR),
             new Mod(Attribute.GRAVITY, "gravity", -0.02, AttributeModifier.Operation.ADD_SCALAR),
-            new Mod(Attribute.ARMOR, "armor", 20, AttributeModifier.Operation.ADD_SCALAR),
-            new Mod(Attribute.ARMOR_TOUGHNESS, "armor_toughness", 20, AttributeModifier.Operation.ADD_SCALAR),
-            new Mod(Attribute.FALL_DAMAGE_MULTIPLIER, "fall_damage_multiplier", -100, AttributeModifier.Operation.ADD_SCALAR)
-        );
+            new Mod(Attribute.FALL_DAMAGE_MULTIPLIER, "fall_damage_multiplier", -100,
+                    AttributeModifier.Operation.ADD_SCALAR));
 
     // --- Per-player state ---
     private final NamespacedKey hitCounter = ManaKitListener.MANA_KIT_DATA0;
@@ -103,7 +99,12 @@ public class DevilHunter extends ManaKit {
             "devil_hunter_item");
     private static final String TRANSFORMATION = "transformation";
 
+    // Shulker slot 1 is the helmet (see ManaKitListener.giveItemsFromShulker).
+    private static final int HELMET_SHULKER_SLOT = 1;
+    private static final int DEVIL_HELMET_PROTECTION = 10;
+
     private final ItemStack transformationItem;
+    private final ItemStack devilHelmet;
 
     public DevilHunter() {
         super("devil_hunter", "Devil Hunter", "[Melee Assassin]", 0);
@@ -111,16 +112,18 @@ public class DevilHunter extends ManaKit {
         transformationItem = new ItemStack(Material.BLAZE_POWDER);
         ItemMeta meta = transformationItem.getItemMeta();
         meta.addEnchant(Enchantment.VANISHING_CURSE, 1, true);
-        meta.setDisplayName(
-                ChatColor.DARK_RED + "" + ChatColor.BOLD + "Devil Transformation");
-        meta.setLore(
-                List.of(
-                        ChatColor.GRAY + "Right-click to transform for 20 seconds.",
-                        ChatColor.GRAY + "Bigger, stronger, and every block you break explodes."));
+        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Devil Transformation");
         meta
                 .getPersistentDataContainer()
                 .set(ITEM_KEY, PersistentDataType.STRING, TRANSFORMATION);
         transformationItem.setItemMeta(meta);
+
+        devilHelmet = new ItemStack(Material.WITHER_SKELETON_SKULL);
+        ItemMeta helmetMeta = devilHelmet.getItemMeta();
+        helmetMeta.addEnchant(Enchantment.PROTECTION, DEVIL_HELMET_PROTECTION, true);
+        // Binding: can't be taken off and kept. Vanishing: never drops on death.
+        helmetMeta.addEnchant(Enchantment.BINDING_CURSE, 1, true);
+        devilHelmet.setItemMeta(helmetMeta);
     }
 
     @Override
@@ -182,7 +185,6 @@ public class DevilHunter extends ManaKit {
                 KILLS_PER_TRANSFORM);
         int transformLeft = pdc.getOrDefault(transformTicks, PersistentDataType.INTEGER, 0);
 
-        // Killstreak: 1 = Strength I, 2 = + Regeneration I, 3 = + Haste I
         if (killstreak >= 1)
             p.addPotionEffect(
                     new PotionEffect(PotionEffectType.STRENGTH, 100, 0));
@@ -191,14 +193,12 @@ public class DevilHunter extends ManaKit {
                     new PotionEffect(PotionEffectType.REGENERATION, -1, 0));
         if (killstreak >= 3)
             p.addPotionEffect(
-                    new PotionEffect(PotionEffectType.HASTE, 100, 0));
+                    new PotionEffect(PotionEffectType.RESISTANCE, 100, 0));
 
         // Ender pearl: every 10 attacks, never more than one held.
         // A full charge is banked while you're still holding one.
-        if (
-            hits >= HITS_PER_PEARL &&
-            SnapshotPvpPlugin.countInv(p, Material.ENDER_PEARL) == 0
-        ) {
+        if (hits >= HITS_PER_PEARL &&
+                SnapshotPvpPlugin.countInv(p, Material.ENDER_PEARL) == 0) {
             inv.addItem(new ItemStack(Material.ENDER_PEARL));
             playItemGainFeedback(p);
             hits = 0;
@@ -209,16 +209,15 @@ public class DevilHunter extends ManaKit {
         if (++arrowC >= ARROW_INTERVAL) {
             SnapshotPvpPlugin.clearInv(p, Material.ARROW);
             inv.addItem(new ItemStack(Material.ARROW));
-            playItemGainFeedback(p);
+            // playItemGainFeedback(p);
             arrowC = 0;
         }
         pdc.set(arrowCounter, PersistentDataType.INTEGER, arrowC);
 
         // Devil Transformation: every 2 kills, never more than one held.
         boolean hasTransformItem = SnapshotPvpPlugin.countInv(
-            p,
-            transformationItem
-        ) > 0;
+                p,
+                transformationItem) > 0;
         if (kills >= KILLS_PER_TRANSFORM && !hasTransformItem) {
             inv.addItem(transformationItem.clone());
             playItemGainFeedback(p);
@@ -271,11 +270,10 @@ public class DevilHunter extends ManaKit {
         StringBuilder bar = new StringBuilder();
         if (transformLeft > 0) {
             bar
-                    .append(ChatColor.RED)
-                    .append(ChatColor.BOLD)
+                    .append(ChatColor.DARK_RED)
                     .append("Devil Form: ")
                     .append(ChatColor.WHITE)
-                    .append(String.format(Locale.ROOT, "%.1fs", transformLeft / 20.0))
+                    .append(transformLeft)
                     .append(sep);
         }
         bar
@@ -293,8 +291,8 @@ public class DevilHunter extends ManaKit {
                 .append("/")
                 .append(ARROW_INTERVAL)
                 .append(sep)
-                .append(ChatColor.DARK_RED)
-                .append("Devil: ")
+                .append(ChatColor.GOLD)
+                .append("Transformation: ")
                 .append(
                         hasTransformItem
                                 ? ChatColor.GOLD + "READY"
@@ -377,6 +375,8 @@ public class DevilHunter extends ManaKit {
         int rampIn = pdc.getOrDefault(rampInTicks, PersistentDataType.INTEGER, 0);
         updateModifiers(p, TRANSFORM_TICKS, rampIn);
 
+        p.getInventory().setHelmet(devilHelmet.clone());
+
         p.addPotionEffect(
                 new PotionEffect(PotionEffectType.GLOWING, TRANSFORM_TICKS + 5, 0, false, false, true));
 
@@ -455,8 +455,18 @@ public class DevilHunter extends ManaKit {
         pdc.set(transformTicks, PersistentDataType.INTEGER, 0);
         pdc.set(rampInTicks, PersistentDataType.INTEGER, 0);
         pdc.remove(TRANSFORM_PARTICLE_COOLDOWN);
-        if (wasActive)
+        if (wasActive) {
             p.removePotionEffect(PotionEffectType.GLOWING);
+            restoreHelmet(p);
+        }
+    }
+
+    /** Puts the kit's normal helmet back, straight from the kit shulker. */
+    private void restoreHelmet(Player p) {
+        ItemStack original = ManaKitListener.getItemFromShulker(
+                HELMET_SHULKER_SLOT, KIT_WORLD, KIT_X, KIT_Y, KIT_Z);
+        boolean none = original == null || original.getType().isAir();
+        p.getInventory().setHelmet(none ? null : original.clone());
     }
 
     private NamespacedKey modifierKey(Mod mod) {
