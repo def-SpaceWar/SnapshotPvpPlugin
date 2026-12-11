@@ -50,17 +50,17 @@ public class DevilHunter extends ManaKit {
     private static final int KILLS_PER_TRANSFORM = 2;
     private static final int TRANSFORM_TICKS = 50 * 20; // 20 seconds
     private static final int MAX_KILLSTREAK_TIER = 3;
-    private static final double ARROW_MAX_LOW_HEALTH_BONUS = 0.5; // +50% at ~0 hp
+    private static final double ARROW_MAX_LOW_HEALTH_BONUS = 1.0; // +100% at ~0 hp
     private static final float BLOCK_BREAK_EXPLOSION_POWER = 2f;
     // The attribute changes ease in at the start and back out at the end
     // (both inside the 20 seconds).
     private static final int RAMP_IN_TICKS = 40;
     private static final int RAMP_OUT_TICKS = 40;
-    private static final int TRANSFORM_PARTICLE_MIN_INTERVAL = 8;
-    private static final int TRANSFORM_PARTICLE_MAX_INTERVAL = 40;
-    private static final Particle.DustOptions DEVIL_DUST = new Particle.DustOptions(
-            Color.fromRGB(0x5A0000),
-            1.4f);
+    // Transformation trail: spawned every tick, shrinking as the time runs out.
+    private static final double TRAIL_MAX_PARTICLES_PER_TICK = 4.5;
+    private static final float TRAIL_MAX_DUST_SIZE = 1.2f;
+    private static final float TRAIL_MIN_DUST_SIZE = 0.4f;
+    private static final Color DEVIL_COLOR = Color.fromRGB(0x5A0000);
 
     // --- Transformation attribute modifiers (all under the defspacemine namespace)
     // ---
@@ -73,8 +73,9 @@ public class DevilHunter extends ManaKit {
 
     private static final List<Mod> TRANSFORMATION_MODS = List.of(
             new Mod(Attribute.SCALE, "scale", 0.5, AttributeModifier.Operation.ADD_SCALAR),
-            new Mod(Attribute.BLOCK_BREAK_SPEED, "mining_speed", 100.0, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.BLOCK_BREAK_SPEED, "mining_speed", 1000.0, AttributeModifier.Operation.ADD_SCALAR),
             new Mod(Attribute.ENTITY_INTERACTION_RANGE, "attack_reach", 0.5, AttributeModifier.Operation.ADD_SCALAR),
+            new Mod(Attribute.BLOCK_INTERACTION_RANGE, "block_reach", 0.5, AttributeModifier.Operation.ADD_SCALAR),
             new Mod(Attribute.JUMP_STRENGTH, "jump_strength", 2.0, AttributeModifier.Operation.ADD_SCALAR),
             new Mod(Attribute.MOVEMENT_SPEED, "movement_speed", 1, AttributeModifier.Operation.MULTIPLY_SCALAR_1),
             new Mod(Attribute.AIR_DRAG_MODIFIER, "air_drag", -0.7, AttributeModifier.Operation.ADD_SCALAR),
@@ -89,9 +90,6 @@ public class DevilHunter extends ManaKit {
     private final NamespacedKey killCounter = ManaKitListener.MANA_KIT_DATA2;
     private final NamespacedKey transformTicks = ManaKitListener.MANA_KIT_DATA3;
     private final NamespacedKey rampInTicks = ManaKitListener.MANA_KIT_DATA4;
-    private static final NamespacedKey TRANSFORM_PARTICLE_COOLDOWN = new NamespacedKey(
-            "defspacemine",
-            "devil_transform_particle_cooldown");
 
     // --- Item tagging ---
     private static final NamespacedKey ITEM_KEY = new NamespacedKey(
@@ -220,6 +218,7 @@ public class DevilHunter extends ManaKit {
                 transformationItem) > 0;
         if (kills >= KILLS_PER_TRANSFORM && !hasTransformItem) {
             inv.addItem(transformationItem.clone());
+            // Same pickup sound as the standard feedback, but no particles.
             playItemGainFeedback(p);
             kills -= KILLS_PER_TRANSFORM;
             hasTransformItem = true;
@@ -244,26 +243,13 @@ public class DevilHunter extends ManaKit {
                     p.getWorld().spawnParticle(
                             Particle.FLAME,
                             p.getLocation().add(0, 1, 0),
-                            120, 0.6, 0.8, 0.6, 0.05);
+                            2, 0.4, 0.6, 0.4, 0.02);
                 }
                 // Only touch the attributes while they're actually changing.
                 if (rampingIn || transformLeft <= RAMP_OUT_TICKS) {
                     updateModifiers(p, transformLeft, rampIn);
                 }
             }
-        }
-
-        if ((hasTransformItem || transformLeft > 0) &&
-                p.getWorld().getGameTime() % 10 == 0) {
-            p.getWorld().spawnParticle(
-                    Particle.DUST,
-                    p.getLocation().add(0, 1, 0),
-                    120,
-                    0.25,
-                    0.35,
-                    0.25,
-                    0,
-                    DEVIL_DUST);
         }
 
         String sep = ChatColor.GRAY + "  |  ";
@@ -314,7 +300,7 @@ public class DevilHunter extends ManaKit {
 
         DamageType type = e.getDamageSource().getDamageType();
         if (type == DamageType.ARROW && e.getEntity() instanceof LivingEntity victim) {
-            // Arrows hurt more the lower the target's health is (up to +50%).
+            // Arrows hurt more the lower the target's health is (up to +100%).
             AttributeInstance maxHealthAttr = victim.getAttribute(Attribute.MAX_HEALTH);
             double maxHealth = maxHealthAttr != null ? maxHealthAttr.getValue() : 20.0;
             double missing = Math.max(0.0, Math.min(1.0, 1.0 - victim.getHealth() / maxHealth));
@@ -370,7 +356,6 @@ public class DevilHunter extends ManaKit {
     private void startTransformation(Player p) {
         PersistentDataContainer pdc = p.getPersistentDataContainer();
         pdc.set(transformTicks, PersistentDataType.INTEGER, TRANSFORM_TICKS);
-        pdc.set(TRANSFORM_PARTICLE_COOLDOWN, PersistentDataType.INTEGER, 8);
         // Re-activating while already transformed keeps the current ramp-in progress.
         int rampIn = pdc.getOrDefault(rampInTicks, PersistentDataType.INTEGER, 0);
         updateModifiers(p, TRANSFORM_TICKS, rampIn);
@@ -381,42 +366,46 @@ public class DevilHunter extends ManaKit {
                 new PotionEffect(PotionEffectType.GLOWING, TRANSFORM_TICKS + 5, 0, false, false, true));
 
         Location loc = p.getLocation();
-        p.getWorld().spawnParticle(Particle.FLAME, loc.clone().add(0, 1, 0), 120, 0.6, 0.8, 0.6, 0.05);
+        p.getWorld().spawnParticle(Particle.FLAME, loc.clone().add(0, 1, 0), 20, 0.6, 0.8, 0.6, 0.05);
         p.getWorld().playSound(loc, Sound.ENTITY_RAVAGER_ROAR, 1.2f, 0.6f);
         p.getWorld().playSound(loc, Sound.ENTITY_WITHER_AMBIENT, 1.0f, 0.5f);
         playAbilityFeedback(p);
     }
 
+    /**
+     * Continuous trail: runs every tick for the whole transformation. Particle
+     * count, spread and dust size all scale with the time remaining, so it
+     * fades smoothly to nothing as the transformation ends.
+     */
     private void spawnTransformationParticles(Player p, int ticksLeft) {
-        PersistentDataContainer pdc = p.getPersistentDataContainer();
-        int cooldown = pdc.getOrDefault(
-                TRANSFORM_PARTICLE_COOLDOWN,
-                PersistentDataType.INTEGER,
-                0);
-        if (cooldown > 0)
-            cooldown--;
+        double strength = Math.max(0.0, Math.min(1.0, ticksLeft / (double) TRANSFORM_TICKS));
 
-        if (cooldown == 0) {
-            p.getWorld().spawnParticle(
-                    Particle.DUST,
-                    p.getLocation().add(0, 1, 0),
-                    120,
-                    0.5,
-                    0.7,
-                    0.5,
-                    0.03,
-                    DEVIL_DUST);
+        // Average particles per tick shrinks with strength; the fractional part is
+        // rolled randomly so it thins out gradually instead of dropping in steps.
+        double expected = TRAIL_MAX_PARTICLES_PER_TICK * strength;
+        int count = (int) expected;
+        if (ThreadLocalRandom.current().nextDouble() < expected - count)
+            count++;
+        if (count <= 0)
+            return;
 
-            double progress = 1.0 - ticksLeft / (double) TRANSFORM_TICKS;
-            int interval = TRANSFORM_PARTICLE_MIN_INTERVAL +
-                    (int) Math.round(
-                            (TRANSFORM_PARTICLE_MAX_INTERVAL - TRANSFORM_PARTICLE_MIN_INTERVAL) *
-                                    progress);
-            int minInterval = Math.max(TRANSFORM_PARTICLE_MIN_INTERVAL, interval - 3);
-            cooldown = ThreadLocalRandom.current().nextInt(minInterval, interval + 4);
-        }
+        float size = (float) (TRAIL_MIN_DUST_SIZE +
+                (TRAIL_MAX_DUST_SIZE - TRAIL_MIN_DUST_SIZE) * strength);
+        double shrink = 0.4 + 0.6 * strength;
+        // Player#getWidth/getHeight follow the scale attribute, so this tracks the
+        // growth.
+        double spreadXZ = p.getWidth() * 0.5 * shrink;
+        double spreadY = p.getHeight() * 0.4 * shrink;
 
-        pdc.set(TRANSFORM_PARTICLE_COOLDOWN, PersistentDataType.INTEGER, cooldown);
+        p.getWorld().spawnParticle(
+                Particle.DUST,
+                p.getLocation().add(0, p.getHeight() * 0.5, 0),
+                count,
+                spreadXZ,
+                spreadY,
+                spreadXZ,
+                0,
+                new Particle.DustOptions(DEVIL_COLOR, size));
     }
 
     /**
@@ -454,7 +443,6 @@ public class DevilHunter extends ManaKit {
         }
         pdc.set(transformTicks, PersistentDataType.INTEGER, 0);
         pdc.set(rampInTicks, PersistentDataType.INTEGER, 0);
-        pdc.remove(TRANSFORM_PARTICLE_COOLDOWN);
         if (wasActive) {
             p.removePotionEffect(PotionEffectType.GLOWING);
             restoreHelmet(p);
