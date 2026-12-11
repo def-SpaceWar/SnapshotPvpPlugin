@@ -175,7 +175,7 @@ public class Tactician extends ManaKit {
                 Component.text("Arrow: ", NamedTextColor.GREEN)
                         .append(
                                 Component.text(
-                                        arrows > 0 ? arrowTicks + "/" + ARROW_RESTOCK_TICKS
+                                        arrows == 0 ? arrowTicks + "/" + ARROW_RESTOCK_TICKS
                                                 : arrows +
                                                         "/1",
                                         NamedTextColor.WHITE))

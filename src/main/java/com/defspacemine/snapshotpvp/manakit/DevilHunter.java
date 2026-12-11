@@ -51,7 +51,7 @@ public class DevilHunter extends ManaKit {
     private static final int TRANSFORM_TICKS = 50 * 20; // 20 seconds
     private static final int MAX_KILLSTREAK_TIER = 3;
     private static final double ARROW_MAX_LOW_HEALTH_BONUS = 1.0; // +100% at ~0 hp
-    private static final float BLOCK_BREAK_EXPLOSION_POWER = 2f;
+    private static final float BLOCK_BREAK_EXPLOSION_POWER = 1f;
     // The attribute changes ease in at the start and back out at the end
     // (both inside the 20 seconds).
     private static final int RAMP_IN_TICKS = 40;
