@@ -191,7 +191,7 @@ public class Tactician extends ManaKit {
 
         if (killstreak >= 1)
             player.addPotionEffect(
-                    new PotionEffect(PotionEffectType.STRENGTH, 100, 1));
+                    new PotionEffect(PotionEffectType.STRENGTH, 100, 0));
         if (killstreak >= 2)
             player.addPotionEffect(
                     new PotionEffect(PotionEffectType.SPEED, 100, 1));

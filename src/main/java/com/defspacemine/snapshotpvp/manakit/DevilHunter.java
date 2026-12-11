@@ -244,7 +244,7 @@ public class DevilHunter extends ManaKit {
                     p.getWorld().spawnParticle(
                             Particle.FLAME,
                             p.getLocation().add(0, 1, 0),
-                            6, 0.5, 0.8, 0.5, 0.03);
+                            120, 0.6, 0.8, 0.6, 0.05);
                 }
                 // Only touch the attributes while they're actually changing.
                 if (rampingIn || transformLeft <= RAMP_OUT_TICKS) {
@@ -258,7 +258,7 @@ public class DevilHunter extends ManaKit {
             p.getWorld().spawnParticle(
                     Particle.DUST,
                     p.getLocation().add(0, 1, 0),
-                    2,
+                    120,
                     0.25,
                     0.35,
                     0.25,
@@ -295,7 +295,7 @@ public class DevilHunter extends ManaKit {
                 .append("Transformation: ")
                 .append(
                         hasTransformItem
-                                ? ChatColor.GOLD + "READY"
+                                ? ChatColor.GREEN + "READY"
                                 : ChatColor.WHITE + "" + kills + "/" + KILLS_PER_TRANSFORM)
                 .append(sep)
                 .append(ChatColor.RED)
@@ -381,7 +381,7 @@ public class DevilHunter extends ManaKit {
                 new PotionEffect(PotionEffectType.GLOWING, TRANSFORM_TICKS + 5, 0, false, false, true));
 
         Location loc = p.getLocation();
-        p.getWorld().spawnParticle(Particle.FLAME, loc.clone().add(0, 1, 0), 60, 0.6, 0.8, 0.6, 0.05);
+        p.getWorld().spawnParticle(Particle.FLAME, loc.clone().add(0, 1, 0), 120, 0.6, 0.8, 0.6, 0.05);
         p.getWorld().playSound(loc, Sound.ENTITY_RAVAGER_ROAR, 1.2f, 0.6f);
         p.getWorld().playSound(loc, Sound.ENTITY_WITHER_AMBIENT, 1.0f, 0.5f);
         playAbilityFeedback(p);
@@ -400,7 +400,7 @@ public class DevilHunter extends ManaKit {
             p.getWorld().spawnParticle(
                     Particle.DUST,
                     p.getLocation().add(0, 1, 0),
-                    24,
+                    120,
                     0.5,
                     0.7,
                     0.5,
