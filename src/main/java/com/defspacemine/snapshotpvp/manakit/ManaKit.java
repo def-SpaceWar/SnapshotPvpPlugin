@@ -372,6 +372,7 @@ public abstract class ManaKit {
 
     private Color feedbackColor() {
         return switch (id) {
+            case "illusionist" -> Color.fromRGB(0x7774E8);
             case "atlantian_prince", "tridentite", "voodoo" -> Color.fromRGB(
                     0x28BEDC);
             case

@@ -20,11 +20,14 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityPotionEffectEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class BlindnessVisibilityListener implements Listener {
+
+    public static BlindnessVisibilityListener instance;
 
     private static final double BLINDNESS_VIEW_RADIUS = 5.0;
     private static final double BLINDNESS_VIEW_RADIUS_SQUARED =
@@ -33,15 +36,52 @@ public final class BlindnessVisibilityListener implements Listener {
     private final JavaPlugin plugin;
     private final Map<UUID, Set<UUID>> hiddenEntities = new HashMap<>();
     private final Set<UUID> pendingLineOfSightRefreshes = new HashSet<>();
+    private final Set<UUID> vanishedPlayers = new HashSet<>();
+    private final Map<UUID, Integer> glowTicksRemaining = new HashMap<>();
 
     public BlindnessVisibilityListener(JavaPlugin plugin) {
         this.plugin = plugin;
+        instance = this;
         Bukkit.getScheduler().runTaskTimer(
             plugin,
             () -> updateVisibility(),
             1L,
             1L
         );
+    }
+
+    public static boolean isVanished(Player player) {
+        return instance != null &&
+            instance.vanishedPlayers.contains(player.getUniqueId());
+    }
+
+    public void setVanished(Player player, boolean vanished) {
+        UUID playerId = player.getUniqueId();
+        if (vanished) {
+            vanishedPlayers.add(playerId);
+        } else {
+            vanishedPlayers.remove(playerId);
+        }
+
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            updateVisibility(viewer);
+        }
+    }
+
+    public void setGlowing(Player player, int durationTicks) {
+        if (durationTicks < 0) {
+            throw new IllegalArgumentException(
+                "Glow duration cannot be negative"
+            );
+        }
+
+        UUID playerId = player.getUniqueId();
+        if (durationTicks == 0) {
+            glowTicksRemaining.remove(playerId);
+        } else {
+            glowTicksRemaining.put(playerId, durationTicks);
+        }
+        applyGlowState(player, durationTicks > 0);
     }
 
     /**
@@ -57,6 +97,11 @@ public final class BlindnessVisibilityListener implements Listener {
             (!viewer.getWorld().equals(entity.getWorld()) ||
                 viewer.getLocation().distanceSquared(entity.getLocation()) >
                     BLINDNESS_VIEW_RADIUS_SQUARED)
+        ) return true;
+        if (
+            entity instanceof Player target &&
+            isVanished(target) &&
+            !SnapshotPvpPlugin.isSameTeam(viewer, target)
         ) return true;
         if (
             entity instanceof Player target &&
@@ -111,8 +156,17 @@ public final class BlindnessVisibilityListener implements Listener {
     }
 
     @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        applyGlowState(event.getPlayer(), false);
+    }
+
+    @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        hiddenEntities.remove(event.getPlayer().getUniqueId());
+        UUID playerId = event.getPlayer().getUniqueId();
+        hiddenEntities.remove(playerId);
+        vanishedPlayers.remove(playerId);
+        glowTicksRemaining.remove(playerId);
+        applyGlowState(event.getPlayer(), false);
     }
 
     @EventHandler
@@ -135,15 +189,39 @@ public final class BlindnessVisibilityListener implements Listener {
     }
 
     public void clearHiddenEntities() {
+        vanishedPlayers.clear();
+        glowTicksRemaining.clear();
         for (Player viewer : Bukkit.getOnlinePlayers()) {
+            applyGlowState(viewer, false);
             showAllHiddenEntities(viewer);
         }
         hiddenEntities.clear();
+        if (instance == this) instance = null;
     }
 
     private void updateVisibility() {
+        updateGlowingPlayers();
         for (Player viewer : Bukkit.getOnlinePlayers()) {
             updateVisibility(viewer);
+        }
+    }
+
+    private void updateGlowingPlayers() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            UUID playerId = player.getUniqueId();
+            int remaining = glowTicksRemaining.getOrDefault(playerId, 0);
+            applyGlowState(player, remaining > 0);
+            if (remaining <= 1) {
+                glowTicksRemaining.remove(playerId);
+            } else {
+                glowTicksRemaining.put(playerId, remaining - 1);
+            }
+        }
+    }
+
+    private void applyGlowState(Player player, boolean shouldGlow) {
+        if (player.isGlowing() != shouldGlow) {
+            player.setGlowing(shouldGlow);
         }
     }
 
@@ -151,7 +229,15 @@ public final class BlindnessVisibilityListener implements Listener {
         boolean blind = viewer.hasPotionEffect(PotionEffectType.BLINDNESS);
         Predicate<Entity> lineOfSightHidden =
             ContainmentLobbyType.lineOfSightHiddenFilter(viewer);
-        if (!blind && lineOfSightHidden == null) {
+        boolean hasVanishedTargets = viewer
+            .getWorld()
+            .getPlayers()
+            .stream()
+            .anyMatch(target ->
+                isVanished(target) &&
+                !SnapshotPvpPlugin.isSameTeam(viewer, target)
+            );
+        if (!blind && lineOfSightHidden == null && !hasVanishedTargets) {
             showAllHiddenEntities(viewer);
             return;
         }
@@ -171,6 +257,9 @@ public final class BlindnessVisibilityListener implements Listener {
                     !entity.isGlowing() &&
                     viewerLocation.distanceSquared(entity.getLocation()) >
                         BLINDNESS_VIEW_RADIUS_SQUARED) ||
+                (entity instanceof Player target &&
+                    isVanished(target) &&
+                    !SnapshotPvpPlugin.isSameTeam(viewer, target)) ||
                 (entity instanceof Player target &&
                     ContainmentLobbyType.shouldHideFromLobby(viewer, target)) ||
                 (lineOfSightHidden != null && lineOfSightHidden.test(entity));

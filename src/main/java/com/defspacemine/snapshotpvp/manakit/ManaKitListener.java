@@ -289,6 +289,7 @@ public final class ManaKitListener implements Listener {
         registerKit(new Tactician());
         registerKit(new GroundZero());
         registerKit(new DevilHunter());
+        registerKit(new Illusionist());
 
         // registerKit(new Dante());
         // registerKit(new IronMan());
