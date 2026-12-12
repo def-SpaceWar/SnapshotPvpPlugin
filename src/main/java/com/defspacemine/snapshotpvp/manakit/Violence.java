@@ -400,8 +400,11 @@ public class Violence extends ManaKit implements Listener {
     @Override
     public void onKill(Player p, EntityDeathEvent e) {
         if (p.isDead() || !p.getScoreboardTags().contains("combat")) return;
+        // p.addPotionEffect(
+        //     new PotionEffect(PotionEffectType.RESISTANCE, 100, 4)
+        // );
         p.addPotionEffect(
-            new PotionEffect(PotionEffectType.RESISTANCE, 100, 4)
+            new PotionEffect(PotionEffectType.ABSORPTION, -1, 4)
         );
         p.setHealth(1);
 

@@ -14,6 +14,10 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.Registry;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Block;
 import org.bukkit.block.ShulkerBox;
 import org.bukkit.command.CommandSender;
@@ -393,6 +397,25 @@ public final class ManaKitListener implements Listener {
             MANA_KIT_DATADBL9
         )) {
             pdc.remove(key);
+        }
+    }
+
+    public static void clearManaKitAttributes(Player player) {
+        for (Attribute attribute : Registry.ATTRIBUTE) {
+            AttributeInstance instance = player.getAttribute(attribute);
+            if (instance == null) continue;
+
+            for (AttributeModifier modifier : new ArrayList<>(
+                instance.getModifiers()
+            )) {
+                if (
+                    "defspacemine".equals(
+                        modifier.getKey().getNamespace()
+                    )
+                ) {
+                    instance.removeModifier(modifier);
+                }
+            }
         }
     }
 

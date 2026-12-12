@@ -48,10 +48,10 @@ public class DevilHunter extends ManaKit {
     private static final int HITS_PER_PEARL = 10;
     private static final int ARROW_INTERVAL = 120; // ticks
     private static final int KILLS_PER_TRANSFORM = 2;
-    private static final int TRANSFORM_TICKS = 50 * 20; // 20 seconds
+    private static final int TRANSFORM_TICKS = 40 * 20; // 40 seconds
     private static final int MAX_KILLSTREAK_TIER = 3;
     private static final double ARROW_MAX_LOW_HEALTH_BONUS = 1.0; // +100% at ~0 hp
-    private static final float BLOCK_BREAK_EXPLOSION_POWER = 1f;
+    private static final float BLOCK_BREAK_EXPLOSION_POWER = 4f;
     // The attribute changes ease in at the start and back out at the end
     // (both inside the 20 seconds).
     private static final int RAMP_IN_TICKS = 40;
@@ -469,7 +469,7 @@ public class DevilHunter extends ManaKit {
         tnt.setIsIncendiary(false);
         tnt
                 .getPersistentDataContainer()
-                .set(CustomEggListener.CUSTOM_DAMAGE_MULTIPLIER, PersistentDataType.FLOAT, 1f);
+                .set(CustomEggListener.CUSTOM_DAMAGE_MULTIPLIER, PersistentDataType.FLOAT, 0f);
         CustomEggListener.injectOwner(tnt, p);
     }
 

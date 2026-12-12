@@ -207,7 +207,7 @@ public class Butcher extends ManaKit {
                 0.0,
                 1.0
             );
-            double damageMultiplier = 1.0 + healthFraction * healthFraction;
+            double damageMultiplier = 1.0 + healthFraction;
 
             if (target instanceof Player targetPlayer) {
                 int ticksRemaining = player

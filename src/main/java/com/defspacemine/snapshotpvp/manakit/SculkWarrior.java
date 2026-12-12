@@ -244,7 +244,7 @@ public class SculkWarrior extends ManaKit {
                 0
             );
             if (cooldown > 0) return;
-            pdc.set(sonicBoomCooldown, PersistentDataType.INTEGER, 30 * 20);
+            pdc.set(sonicBoomCooldown, PersistentDataType.INTEGER, 45 * 20);
 
             p.addPotionEffect(
                 new PotionEffect(

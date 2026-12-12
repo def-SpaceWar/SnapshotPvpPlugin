@@ -35,12 +35,8 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
-import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -832,22 +828,7 @@ public class ManaKitLobbyType extends LobbyType {
             player.addScoreboardTag("fighting");
             if (targetWorld.equals(mapWorld)) {
                 ManaKitListener.instance.enterCombat(player);
-                for (Attribute attribute : Registry.ATTRIBUTE) {
-                    AttributeInstance instance = player.getAttribute(attribute);
-                    if (instance == null) continue;
-
-                    for (AttributeModifier modifier : new ArrayList<>(
-                        instance.getModifiers()
-                    )) {
-                        if (
-                            "defspacemine".equals(
-                                modifier.getKey().getNamespace()
-                            )
-                        ) {
-                            instance.removeModifier(modifier);
-                        }
-                    }
-                }
+                ManaKitListener.clearManaKitAttributes(player);
                 // TODO: fix
                 player.addPotionEffect(
                     new PotionEffect(PotionEffectType.INSTANT_HEALTH, 5, 5)
@@ -1088,6 +1069,7 @@ public class ManaKitLobbyType extends LobbyType {
                 player.clearActivePotionEffects();
                 player.removeScoreboardTag("fighting");
                 player.removeScoreboardTag("combat");
+                ManaKitListener.clearManaKitAttributes(player);
                 SnapshotPvpPlugin.setPlayerScore(
                     player,
                     "dummyKillstreak",
